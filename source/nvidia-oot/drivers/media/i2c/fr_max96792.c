@@ -136,6 +136,7 @@ struct max96792 {
 	int pw_ref;
 	struct regulator *vdd_cam_1v2;
 	bool gmsl2_6gbps_startup;
+	bool keep_powered;
 };
 
 static int max96792_write_reg(struct device *dev,
@@ -237,11 +238,19 @@ int max96792_power_on(struct device *dev, struct gmsl_link_ctx *g_ctx)
 	int err = 0;
 
 	mutex_lock(&priv->lock);
+	/*
+	 * framos,keep-powered: the reset line switches the deserializer's
+	 * supplies (ADI AD-GMSL792MIPI-EVK: ENABLE -> EN of its 1.2 V and
+	 * 1.8 V regulators). Toggling it would power-cycle the chip and lose
+	 * the configuration made at probe, so leave it as the board set it.
+	 */
 	if (priv->pw_ref == 0) {
-		usleep_range(1, 2);
-		if (priv->reset_gpio)
-			cam_gpio_ctrl(dev, priv->reset_gpio, 1, 1);
-		usleep_range(30, 50);
+		if (!priv->keep_powered) {
+			usleep_range(1, 2);
+			if (priv->reset_gpio)
+				cam_gpio_ctrl(dev, priv->reset_gpio, 1, 1);
+			usleep_range(30, 50);
+		}
 
 		if (priv->vdd_cam_1v2) {
 			err = regulator_enable(priv->vdd_cam_1v2);
@@ -249,7 +258,8 @@ int max96792_power_on(struct device *dev, struct gmsl_link_ctx *g_ctx)
 				goto ret;
 		}
 
-		msleep(2000);
+		if (!priv->keep_powered)
+			msleep(2000);
 	}
 
 	priv->pw_ref++;
@@ -270,7 +280,7 @@ void max96792_power_off(struct device *dev, struct gmsl_link_ctx *g_ctx)
 
 	if (priv->pw_ref == 0) {
 		usleep_range(1, 2);
-		if (priv->reset_gpio)
+		if (priv->reset_gpio && !priv->keep_powered)
 			cam_gpio_ctrl(dev, priv->reset_gpio, 0, 1);
 
 		if (priv->vdd_cam_1v2)
@@ -919,6 +929,8 @@ static int max96792_parse_dt(struct max96792 *priv,
 
 	priv->gmsl2_6gbps_startup = of_property_read_bool(max96792_node,
 			"framos,gmsl2-6gbps-startup");
+	priv->keep_powered = of_property_read_bool(max96792_node,
+			"framos,keep-powered");
 
 	i2c_mux_ch_node = of_get_parent(max96792_node);
 	if (!i2c_mux_ch_node) {

@@ -268,6 +268,8 @@ dtbo-y += tegra234-p3767-camera-p3768-fr_imx900-cam1-2lane-overlay.dtbo
 dtbo-y += tegra234-p3767-camera-p3768-fr_imx900-cam1-4lane-overlay.dtbo
 dtbo-y += tegra234-p3767-camera-p3768-fr_cam0-gmsl-overlay.dtbo
 dtbo-y += tegra234-p3767-camera-p3768-fr_cam1-gmsl-overlay.dtbo
+dtbo-y += tegra234-p3767-camera-p3768-fr_cam1-gmsl-adi-overlay.dtbo
+dtbo-y += tegra234-p3767-camera-p3768-fr_adi_gmsl792_evk-overlay.dtbo
 
 ifneq ($(dtb-y),)
 dtb-y := $(addprefix $(makefile-path)/,$(dtb-y))
