@@ -1,3 +1,4 @@
+import re
 import sys
 from pathlib import Path
 
@@ -10,7 +11,10 @@ if not JETSON_IO.is_dir():
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 sys.path.insert(1, str(JETSON_IO))
 
-from framos_jetsonio import header_defs, write_boot_entry  # noqa: E402
+from framos_jetsonio import write_boot_entry  # noqa: E402
+import Headers  # noqa: E402
+
+OVERLAY_DIR = Path(__file__).resolve().parents[2] / "source/hardware/nvidia/t23x/nv-public/overlay"
 
 STOCK = """TIMEOUT 30
 DEFAULT primary
@@ -47,10 +51,16 @@ def test_boot_entry_rewrite_keeps_one_label(tmp_path):
     assert "c.dtbo" in s and "a.dtbo" not in s
 
 
-def test_24pin_alias_present():
-    names = [h.name for h in header_defs()]
-    assert "Jetson 24pin CSI Connector" in names
-    assert "Jetson AGX CSI Connector" in names
+def test_overlay_headers_known_to_jetson_io():
+    known = {h.name for h in Headers.HDRS}
+    overlays = sorted(OVERLAY_DIR.glob("*-fr_*-overlay.dts"))
+    assert overlays
+    unknown = {}
+    for dts in overlays:
+        m = re.search(r'jetson-header-name\s*=\s*"([^"]+)"', dts.read_text())
+        if m and m.group(1) not in known:
+            unknown[dts.name] = m.group(1)
+    assert not unknown
 
 
 def test_remove_boot_entry_restores_stock(tmp_path):

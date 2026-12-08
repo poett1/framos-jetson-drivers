@@ -33,8 +33,8 @@ def main():
     if "Jetson AGX CSI Connector" in jetson.board_headers:
         header = "Jetson AGX CSI Connector"
         board_dtbo_template = "tegra234-p3737-camera-fr_" 
-    elif "Jetson 24pin CSI Connector" in jetson.board_headers:
-        header = "Jetson 24pin CSI Connector"
+    elif "Jetson 22pin CSI Connector" in jetson.board_headers:
+        header = "Jetson 22pin CSI Connector"
         board_dtbo_template = "tegra234-p3767-camera-p3768-fr_"
     else:
         print("Unknown board or no overlays found!")

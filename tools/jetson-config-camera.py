@@ -400,8 +400,8 @@ class MainMenu(object):
         if "Jetson AGX CSI Connector" in self.jetson.board_headers:
             self.jetson.set_active_header("Jetson AGX CSI Connector")
             self.current_board = "Jetson AGX Orin"
-        elif "Jetson 24pin CSI Connector" in self.jetson.board_headers:
-            self.jetson.set_active_header("Jetson 24pin CSI Connector")
+        elif "Jetson 22pin CSI Connector" in self.jetson.board_headers:
+            self.jetson.set_active_header("Jetson 22pin CSI Connector")
             self.current_board = "Jetson Orin Nano/NX"
         else:
              messages = []

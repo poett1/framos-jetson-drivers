@@ -15,7 +15,7 @@
 
 / {
 	overlay-name = "Framos IMX464-CAM1-4Lane";
-	jetson-header-name = "Jetson 24pin CSI Connector";
+	jetson-header-name = "Jetson 22pin CSI Connector";
 	compatible = JETSON_COMPATIBLE_P3768;
 
 	fragment@0 {
