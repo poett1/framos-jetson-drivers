@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-/* SPDX-FileCopyrightText: Copyright (c) 2018-2025 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+/* SPDX-FileCopyrightText: Copyright (c) 2018-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
  * copy of this software and associated documentation files (the "Software"),
@@ -202,6 +202,12 @@ nve32_t osi_init_core_ops(struct osi_core_priv_data *const osi_core)
 	osi_lock_init(&osi_core->macsec_fpe_lock);
 #endif /* MACSEC_SUPPORT */
 	l_core->hw_init_successful = OSI_DISABLE;
+	osi_core->link_loopback_mode = OSI_DISABLE;
+	/* No chunked SET_SPEED poll is in flight on a freshly (re)initialized
+	 * core; clear the latch explicitly since osi_get_core() only zeroes the
+	 * osi_core_priv_data sub-struct, not the core_local tail fields. This
+	 * guarantees the first SET_SPEED runs a full lane bringup. */
+	l_core->set_speed_in_progress = OSI_DISABLE;
 	l_core->m2m_tsync = OSI_DISABLE;
 	l_core->if_init_done = OSI_ENABLE;
 	if ((osi_core->m2m_role == OSI_PTP_M2M_PRIMARY) ||

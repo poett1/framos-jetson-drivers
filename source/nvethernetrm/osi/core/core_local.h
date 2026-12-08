@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright (c) 2021-2025 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-FileCopyrightText: Copyright (c) 2021-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
  * SPDX-License-Identifier: MIT
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
@@ -445,6 +445,12 @@ struct core_local {
 	nveu32_t lane_status;
 	/** XPCS power up status */
 	nveu32_t lane_powered_up;
+	/** Chunked SET_SPEED XPCS link poll in progress. OSI_ENABLE while the
+	 * link poll has yielded mid-way and must be resumed on the next
+	 * SET_SPEED; OSI_DISABLE once it settles (up or hard failure) or after
+	 * a HW deinit/suspend. Owned entirely inside OSI (set/cleared only by
+	 * xpcs_poll_flt_rx_link() and the deinit path); no OS driver writes it. */
+	nveu32_t set_speed_in_progress;
 	/** Exact MAC used across SOCs 0:Legacy EQOS, 1:Orin EQOS, 2:Orin MGBE */
 	nveu32_t l_mac_ver;
 #if defined(L3L4_WILDCARD_FILTER)
@@ -629,6 +635,17 @@ static inline nveu64_t osi_update_stats_counter(nveu64_t last_value,
  * atleast 1 iteration.
  */
 #define RETRY_COUNT	1000U
+/**
+ * @brief Maximum outer poll iterations for one resumable SET_SPEED chunk.
+ *
+ * Maximum outer poll iterations performed by xpcs_poll_flt_rx_link() in a
+ * single SET_SPEED call before it yields OSI_SET_SPEED_IN_PROGRESS back to the
+ * caller. When the link is down each outer iteration costs ~1ms, so a chunk is
+ * ~10ms of polling; this keeps SET_SPEED from blocking its worker for the full
+ * ~1s link-bringup window and lets same-level work (suspend, other
+ * controllers) run in between.
+ */
+#define XPCS_POLL_CHUNK_ITERS	10U
 #define RETRY_DELAY	1U
 #define OSI_DELAY_4US		4U
 #define OSI_DELAY_10US		10U

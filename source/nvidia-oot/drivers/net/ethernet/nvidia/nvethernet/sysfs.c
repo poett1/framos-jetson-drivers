@@ -1206,6 +1206,11 @@ static ssize_t macsec_loopback_store(struct device *dev,
 			dev_err(pdata->dev,
 				 "Failed to enable macsec loopback\n");
 		} else {
+			pdata->poll_resume_count = 0;
+			pdata->osi_core->link_loopback_mode = OSI_ENABLE;
+			pdata->osi_core->set_speed_force_fresh = OSI_ENABLE;
+			schedule_delayed_work(&pdata->set_speed_work,
+					      msecs_to_jiffies(0));
 			macsec_pdata->loopback_mode = OSI_ENABLE;
 			dev_info(pdata->dev, "Enabled macsec Loopback\n");
 		}
@@ -1215,6 +1220,11 @@ static ssize_t macsec_loopback_store(struct device *dev,
 			dev_err(pdata->dev,
 				 "Failed to Disable macsec loopback\n");
 		} else {
+			pdata->osi_core->link_loopback_mode = OSI_DISABLE;
+			if ((ndev->phydev == NULL) || !ndev->phydev->link) {
+				pdata->oldlink = 0;
+				netif_carrier_off(ndev);
+			}
 			macsec_pdata->loopback_mode = OSI_DISABLE;
 			dev_info(pdata->dev, "Disabled macsec Loopback\n");
 		}

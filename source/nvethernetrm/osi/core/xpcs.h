@@ -228,6 +228,7 @@
 #define XPCS_RX_EQ_RESET_RETRY_COUNT			2U
 #define XPCS_EQ_TRAINING_RETRY_COUNT			70U
 #define XPCS_POLLING_DELAY_US				1000U
+/** @brief Stable samples required before XPCS link is accepted as up. */
 #define XPCS_LINK_STABLE_POLL_COUNT			10U
 
 #ifdef HSI_SUPPORT

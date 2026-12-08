@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-/* SPDX-FileCopyrightText: Copyright (c) 2018-2025 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+/* SPDX-FileCopyrightText: Copyright (c) 2018-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
  * copy of this software and associated documentation files (the "Software"),
@@ -46,6 +46,39 @@ static inline void dump_rx_descriptors(struct osi_dma_priv_data *osi_dma,
 }
 #endif
 
+static inline nve32_t rx_completion_args_invalid(const struct osi_dma_priv_data *osi_dma,
+						 const nveu32_t *const more_data_avail,
+						 const void *const rx_ring,
+						 const nveu32_t *const rx_ring_mask)
+{
+	nve32_t ret = 0;
+
+	if (osi_unlikely((osi_dma == OSI_NULL) ||
+			 (more_data_avail == OSI_NULL) ||
+			 (rx_ring == OSI_NULL) ||
+			 (rx_ring_mask == OSI_NULL))) {
+		ret = -1;
+	}
+
+	return ret;
+}
+
+static inline nve32_t rx_completion_ring_state_invalid(const struct osi_dma_priv_data *osi_dma,
+						       const struct dma_local *l_dma,
+						       const struct osi_rx_ring *rx_ring)
+{
+	nve32_t ret = 0;
+
+	if (osi_unlikely((rx_ring->rx_desc == OSI_NULL) ||
+			 (rx_ring->rx_swcx == OSI_NULL) ||
+			 (osi_dma->rx_ring_sz == 0U) ||
+			 (rx_ring->cur_rx_idx > l_dma->rx_ring_mask))) {
+		ret = -1;
+	}
+
+	return ret;
+}
+
 /**
  * @brief validate_rx_completions_arg- Validate input argument of rx_completions
  *
@@ -58,6 +91,7 @@ static inline void dump_rx_descriptors(struct osi_dma_priv_data *osi_dma,
  * @param[in] more_data_avail: Pointer to more data available flag. OSI fills
  *         this flag if more rx packets available to read(1) or not(0).
  * @param[out] rx_ring: OSI DMA channel Rx ring
+ * @param[out] rx_ring_mask: Initialized Rx ring mask.
  *
  * @note
  * API Group:
@@ -69,16 +103,17 @@ static inline void dump_rx_descriptors(struct osi_dma_priv_data *osi_dma,
  * @retval -1 on failure.
  */
 static inline nve32_t validate_rx_completions_arg(
-					      struct osi_dma_priv_data *osi_dma,
-					      nveu32_t chan,
-					      const nveu32_t *const more_data_avail,
-					      struct osi_rx_ring **rx_ring)
+						      struct osi_dma_priv_data *osi_dma,
+						      nveu32_t chan,
+						      const nveu32_t *const more_data_avail,
+						      struct osi_rx_ring **rx_ring,
+						      nveu32_t *rx_ring_mask)
 {
 	const struct dma_local *const l_dma = (struct dma_local *)(void *)osi_dma;
 	nve32_t ret = 0;
 
-	if (osi_unlikely((osi_dma == OSI_NULL) ||
-			 (more_data_avail == OSI_NULL) ||
+	if (osi_unlikely((rx_completion_args_invalid(osi_dma, more_data_avail,
+						     rx_ring, rx_ring_mask) < 0) ||
 			 (chan >= l_dma->num_max_chans) ||
 			 (chan >= OSI_MGBE_MAX_NUM_CHANS))) {
 		ret = -1;
@@ -94,11 +129,13 @@ static inline nve32_t validate_rx_completions_arg(
 		goto fail;
 	}
 
-	if (((*rx_ring)->cur_rx_idx >= osi_dma->rx_ring_sz) ||
-	     (osi_dma->rx_ring_sz == 0U)) {
+	if (osi_unlikely(rx_completion_ring_state_invalid(osi_dma, l_dma,
+							  *rx_ring) < 0)) {
 		OSI_DMA_ERR(osi_dma->osd, OSI_LOG_ARG_INVALID,
-			    "dma_txrx: Invalid cur_rx_idx or rx ring size\n", 0ULL);
+			    "dma_txrx: Invalid Rx ring state\n", 0ULL);
 		ret = -1;
+	} else {
+		*rx_ring_mask = l_dma->rx_ring_mask;
 	}
 
 fail:
@@ -240,40 +277,81 @@ nveu32_t osi_process_rx_completions_cnt = 0;
  * - Run time: Yes
  * - De-initialization: No
  *
- * @param[in, out] osi_dma: Pointer to OSI DMA private data structure.
- * @param[in] chan: DMA channel number for which stats should be incremented.
+ * @param[in] rx_ring: Validated Rx ring for the DMA channel.
+ * @param[in] wr_idx: Current HW write index.
+ * @param[in] rx_ring_mask: Validated Rx ring mask.
  */
-static inline nveu32_t compltd_rx_desc_cnt(struct osi_dma_priv_data *osi_dma,
-					    nveu32_t chan)
+static inline nveu32_t compltd_rx_desc_cnt(const struct osi_rx_ring *rx_ring,
+					   nveu32_t wr_idx,
+					   nveu32_t rx_ring_mask)
 {
-	struct osi_rx_ring *rx_ring = osi_dma->rx_ring[chan];
-	nveu32_t value = 0U , rx_desc_wr_idx = 0U, descr_compltd = 0U;
-	/* Already has a check for this in teh caller
-	 * but coverity tool is not able recognize the same
-	 */
-	const nveu32_t local_chan = chan % OSI_MGBE_MAX_NUM_CHANS;
+	nveu32_t prev_rx_idx = rx_ring_mask;
+	nveu32_t masked_wr_idx = wr_idx & rx_ring_mask;
+	nveu32_t descr_compltd = 0U;
 
-	value = osi_dma_readl((nveu8_t *)osi_dma->base +
-			  MGBE_DMA_CHX_RX_DESC_WR_RNG_OFFSET(local_chan));
-	if (osi_dma->rx_ring_sz > 0U) {
-		/* completed desc write back offset */
-		rx_desc_wr_idx = ((value >> MGBE_RX_DESC_WR_RNG_RWDC_SHIFT ) &
-				  (osi_dma->rx_ring_sz - 1U));
-		if (rx_desc_wr_idx >= rx_ring->cur_rx_idx) {
-			descr_compltd = (rx_desc_wr_idx - rx_ring->cur_rx_idx) &
-					 (osi_dma->rx_ring_sz - 1U);
-		} else {
-			descr_compltd = ((rx_desc_wr_idx + osi_dma->rx_ring_sz) -
-					  rx_ring->cur_rx_idx) & (osi_dma->rx_ring_sz - 1U);
+	/* RWDC is the last descriptor index completed by HW. cur_rx_idx is
+	 * the next descriptor SW will inspect, so the completed count is the
+	 * inclusive ring distance from the descriptor just before cur_rx_idx
+	 * to RWDC. Empty is represented by RWDC == previous SW index; for
+	 * cur_rx_idx == 0, that previous index is the last ring slot.
+	 *
+	 * This value is only used to cap budget on MGBE_T26X. The Rx loop
+	 * still treats the descriptor OWN bit and SW-held marker as the
+	 * authoritative gates before processing any descriptor. If a reset
+	 * RWDC value makes this cap permissive before HW completes anything,
+	 * rx_desc_process_status() stops on those gates without delivery.
+	 */
+	if (rx_ring->cur_rx_idx != 0U) {
+		prev_rx_idx = rx_ring->cur_rx_idx - 1U;
+	}
+
+	if (masked_wr_idx >= prev_rx_idx) {
+		descr_compltd = masked_wr_idx - prev_rx_idx;
+	} else {
+		/* Keep the wrap case explicit so CERT/Coverity can see that
+		 * subtraction never underflows in nveu32_t arithmetic.
+		 */
+		if (prev_rx_idx <= rx_ring_mask) {
+			descr_compltd =
+				(nveu32_t)(((nveu64_t)rx_ring_mask -
+					    (nveu64_t)prev_rx_idx) +
+					   (nveu64_t)masked_wr_idx + 1ULL);
 		}
 	}
-	/* offset/index start from 0, so add 1 to get final count */
-	descr_compltd = (((descr_compltd) & ((nveu32_t)0x7FFFFFFFU)) + (1U));
+
 	return descr_compltd;
 }
 
+static inline nve32_t cap_rx_budget(const struct osi_dma_priv_data *osi_dma,
+				    const struct osi_rx_ring *rx_ring,
+				    nveu32_t rx_desc_wr_reg, nve32_t budget,
+				    nveu32_t rx_ring_mask)
+{
+	nveu32_t rx_desc_compltd;
+	nveu32_t value;
+	nveu32_t wr_idx;
+	nve32_t ret = budget;
+
+	if (osi_dma->mac == OSI_MAC_HW_MGBE_T26X) {
+		value = osi_dma_readl_acquire((nveu8_t *)osi_dma->base +
+					      rx_desc_wr_reg);
+		wr_idx = value >> MGBE_RX_DESC_WR_RNG_RWDC_SHIFT;
+		rx_desc_compltd = compltd_rx_desc_cnt(rx_ring, wr_idx,
+						      rx_ring_mask);
+		/* rx_desc_compltd is bounded by rx_ring_mask, and the
+		 * validator keeps rx_ring_mask below
+		 * OSI_MGBE_MAX_RX_DESC_CNT.
+		 */
+		if ((ret > 0) && ((nveu32_t)ret > rx_desc_compltd)) {
+			ret = (nve32_t)rx_desc_compltd;
+		}
+	}
+
+	return ret;
+}
+
 /** \cond DO_NOT_DOCUMENT */
-static inline nve32_t is_data_ready_to_process(struct osi_rx_ring *rx_ring,
+static inline nve32_t is_data_ready_to_process(const struct osi_rx_ring *rx_ring,
 					       nveu8_t *base, nveu32_t chan_num)
 {
 	const nveu32_t dma_debug_shift[OSI_EQOS_MAX_NUM_CHANS] = {
@@ -327,6 +405,38 @@ static inline nve32_t is_data_ready_to_process(struct osi_rx_ring *rx_ring,
 	return ret;
 }
 /** \endcond */
+
+static inline nve32_t rx_desc_process_status(const struct osi_dma_priv_data *osi_dma,
+					     const struct osi_rx_ring *rx_ring,
+					     const struct osi_rx_desc *rx_desc,
+					     const struct osi_rx_swcx *rx_swcx,
+					     nveu32_t chan)
+{
+	nve32_t ret = 1;
+
+	/* SW-held slot marker: this descriptor is intentionally kept
+	 * SW-owned and is not a packet to deliver. REUSE is shared with
+	 * PTP/context reuse, so do not use it as the held-slot test.
+	 */
+	if ((rx_swcx->flags & OSI_RX_SWCX_SW_HELD) == OSI_RX_SWCX_SW_HELD) {
+		ret = -1;
+	} else if ((rx_desc->rdes3 & RDES3_OWN) == RDES3_OWN) {
+		/* HW still owns this descriptor, so no more completed Rx
+		 * packets are available from this ring right now.
+		 */
+		ret = -1;
+	} else if (osi_dma->mac == OSI_MAC_HW_EQOS) {
+		/* Data is not ready to process; retry this descriptor later. */
+		if (is_data_ready_to_process(rx_ring, (nveu8_t *)osi_dma->base,
+					     chan) != 0) {
+			ret = 0;
+		}
+	} else {
+		/* Non-EQOS MACs do not require the data-ready handshake. */
+	}
+
+	return ret;
+}
 
 /**
  * @details
@@ -384,36 +494,34 @@ nve32_t osi_process_rx_completions(struct osi_dma_priv_data *osi_dma,
 	struct osi_rx_swcx *rx_swcx = OSI_NULL;
 	nveu32_t rx_ring_sz;
 	nveu32_t rx_ring_mask;
+	nveu32_t rx_desc_wr_reg;
 	nve32_t received = 0;
 #ifndef OSI_STRIPPED_LIB
 	nve32_t received_resv = 0;
 #endif /* !OSI_STRIPPED_LIB */
 	nve32_t ret = 0;
-	nveu32_t rx_desc_compltd;
 
 #ifdef OSI_CL_FTRACE
 	if ((osi_process_rx_completions_cnt % 1000) == 0)
 		slogf(0, 2, "%s : Function Entry\n", __func__);
 #endif /* OSI_CL_FTRACE */
 
-	ret = validate_rx_completions_arg(osi_dma, chan, more_data_avail, &rx_ring);
+	ret = validate_rx_completions_arg(osi_dma, chan, more_data_avail,
+					  &rx_ring, &rx_ring_mask);
 	if (osi_unlikely(ret < 0)) {
 		received = -1;
 		goto fail;
 	}
 
-	rx_ring_sz = osi_dma->rx_ring_sz;
-	rx_ring_mask = rx_ring_sz - 1U;
-
 	rx_pkt_cx = &rx_ring->rx_pkt_cx;
+	rx_ring_sz = osi_dma->rx_ring_sz;
 
 	/* Reset flag to indicate if more Rx frames available to OSD layer */
 	*more_data_avail = OSI_NONE;
 
-	if (osi_dma->mac == OSI_MAC_HW_MGBE_T26X) {
-		rx_desc_compltd = compltd_rx_desc_cnt(osi_dma, chan);
-		budget = (budget > ((nve32_t)rx_desc_compltd)? ((nve32_t)rx_desc_compltd): budget);
-	}
+	rx_desc_wr_reg = MGBE_DMA_CHX_RX_DESC_WR_RNG_OFFSET(chan);
+	budget = cap_rx_budget(osi_dma, rx_ring, rx_desc_wr_reg, budget,
+			       rx_ring_mask);
 
 	while ((received < budget)
 #ifndef OSI_STRIPPED_LIB
@@ -421,22 +529,20 @@ nve32_t osi_process_rx_completions(struct osi_dma_priv_data *osi_dma,
 #endif /* !OSI_STRIPPED_LIB */
 	       ) {
 		rx_desc = rx_ring->rx_desc + rx_ring->cur_rx_idx;
+		rx_swcx = rx_ring->rx_swcx + rx_ring->cur_rx_idx;
 
-		/* check for data availability */
-		if ((rx_desc->rdes3 & RDES3_OWN) == RDES3_OWN) {
+		ret = rx_desc_process_status(osi_dma, rx_ring, rx_desc,
+					     rx_swcx, chan);
+		if (ret < 0) {
 			break;
 		}
-
-		if (osi_dma->mac == OSI_MAC_HW_EQOS) {
-			/* check if data is ready to process */
-			if (is_data_ready_to_process(rx_ring, (nveu8_t *)osi_dma->base,
-						     chan) != 0) {
-				/* Data is not ready not process. retry again */
-				continue;
-			}
+		if (ret == 0) {
+			continue;
 		}
 
-		rx_swcx = rx_ring->rx_swcx + rx_ring->cur_rx_idx;
+		/* rx_swcx already captured at the top of the loop along with
+		 * the SW-held slot marker check.
+		 */
 		*rx_pkt_cx = (struct osi_rx_pkt_cx){0};
 #if defined OSI_DEBUG && !defined OSI_STRIPPED_LIB
 		dump_rx_descriptors(osi_dma, rx_ring, chan);
@@ -1511,7 +1617,47 @@ nve32_t hw_transmit(struct osi_dma_priv_data *osi_dma,
 	 */
 	tx_ring->cur_tx_idx = entry;
 
-	/* Update the Tx tail pointer */
+	if (tx_ring->skip_doorbell == 0U) {
+		/* Update the Tx tail pointer */
+		osi_dma_writel(L32(tailptr), (nveu8_t *)osi_dma->base + tail_ptr_reg[local_mac]);
+	}
+
+fail:
+	return ret;
+}
+
+nve32_t hw_tx_doorbell(const struct osi_dma_priv_data *const osi_dma,
+		       const struct osi_tx_ring *const tx_ring,
+		       nveu32_t dma_chan)
+{
+	const nveu32_t chan_mask[OSI_MAX_MAC_IP_TYPES] = {0xFU, 0xFU, 0x3FU};
+	const nveu32_t local_mac = osi_dma->mac % OSI_MAX_MAC_IP_TYPES;
+	nveu32_t chan = ((dma_chan & chan_mask[local_mac]) & (0xFFU));
+	const nveu32_t tail_ptr_reg[OSI_MAX_MAC_IP_TYPES] = {
+		EQOS_DMA_CHX_TDTP(chan),
+		MGBE_DMA_CHX_TDTLP(chan),
+		MGBE_DMA_CHX_TDTLP(chan)
+	};
+	nveu64_t tailptr;
+	nve32_t ret = 0;
+
+	if (tx_ring->cur_tx_idx >= osi_dma->tx_ring_sz) {
+		OSI_DMA_ERR(osi_dma->osd, OSI_LOG_ARG_INVALID,
+			    "dma_txrx: Invalid cur_tx_idx\n", 0ULL);
+		ret = -1;
+		goto fail;
+	}
+
+	tailptr = tx_ring->tx_desc_phy_addr +
+		  (tx_ring->cur_tx_idx * sizeof(struct osi_tx_desc));
+	if (osi_unlikely(tailptr < tx_ring->tx_desc_phy_addr)) {
+		OSI_DMA_ERR(osi_dma->osd, OSI_LOG_ARG_INVALID,
+			    "dma_txrx: Invalid tx_desc_phy_addr\n", 0ULL);
+		ret = -1;
+		goto fail;
+	}
+
+	/* Descriptor ordering is handled by osi_hw_transmit(). */
 	osi_dma_writel(L32(tailptr), (nveu8_t *)osi_dma->base + tail_ptr_reg[local_mac]);
 
 fail:
@@ -1571,7 +1717,8 @@ static nve32_t rx_dma_desc_initialization(const struct osi_dma_priv_data *const 
 	nveu32_t i;
 
 	rx_ring = osi_dma->rx_ring[chan];
-	if (osi_unlikely(rx_ring == OSI_NULL)) {
+	if (osi_unlikely((rx_ring == OSI_NULL) ||
+			 (osi_dma->rx_ring_sz == 0U))) {
 		OSI_DMA_ERR(osi_dma->osd, OSI_LOG_ARG_INVALID,
 			    "dma_txrx: Invalid argument\n", 0ULL);
 		ret = -1;
@@ -1579,7 +1726,17 @@ static nve32_t rx_dma_desc_initialization(const struct osi_dma_priv_data *const 
 	};
 
 	rx_ring->cur_rx_idx = 0;
-	rx_ring->refill_idx = 0;
+
+	/* SW-held slot discipline (applies to all MACs - EQOS, Orin MGBE,
+	 * Thor MGBE): keep one descriptor permanently SW-owned (held back
+	 * from HW across refills) so HW can never write more than (N - 1)
+	 * descriptors ahead of cur. The SW-held slot starts at index N - 1
+	 * and rx_ring_sz is validated non-zero above before computing it.
+	 * After every refill cycle the invariant
+	 *   refill_idx == (cur_rx_idx - 1) mod N
+	 * holds.
+	 */
+	rx_ring->refill_idx = osi_dma->rx_ring_sz - 1U;
 
 	for (i = 0; i < osi_dma->rx_ring_sz; i++) {
 		rx_swcx = rx_ring->rx_swcx + i;
@@ -1613,9 +1770,23 @@ static nve32_t rx_dma_desc_initialization(const struct osi_dma_priv_data *const 
 				}
 			}
 		}
-		rx_desc->rdes3 |= RDES3_OWN;
 
-		rx_swcx->flags = 0;
+		if (i == rx_ring->refill_idx) {
+			/* SW-held slot: leave OWN clear so HW cannot write
+			 * to it. Tag the swcx as SW_HELD+REUSE+BUF_VALID
+			 * so OSD skips allocation and RX processing has a
+			 * marker distinct from PTP/context REUSE.
+			 */
+			/* Preserve the OSD-owned AF_XDP marker. */
+			rx_swcx->flags =
+				(rx_swcx->flags & OSI_RX_SWCX_XSK_BUFF) |
+				OSI_RX_SWCX_SW_HELD | OSI_RX_SWCX_REUSE |
+				OSI_RX_SWCX_BUF_VALID;
+		} else {
+			rx_desc->rdes3 |= RDES3_OWN;
+			/* Preserve the OSD-owned AF_XDP marker. */
+			rx_swcx->flags &= OSI_RX_SWCX_XSK_BUFF;
+		}
 	}
 
 	tailptr = rx_ring->rx_desc_phy_addr +
@@ -1732,7 +1903,7 @@ static inline void set_tx_ring_len_and_start_addr(const struct osi_dma_priv_data
 	osi_dma_writel(H32(tx_desc_phy_addr),
 		       (nveu8_t *)osi_dma->base + start_addr_high_reg[osi_dma->mac]);
 	osi_dma_writel(L32(tx_desc_phy_addr),
-	   	       (nveu8_t *)osi_dma->base + start_addr_low_reg[osi_dma->mac]);
+		       (nveu8_t *)osi_dma->base + start_addr_low_reg[osi_dma->mac]);
 }
 /** \endcond */
 
@@ -1801,6 +1972,7 @@ static nve32_t tx_dma_desc_init(const struct osi_dma_priv_data *const osi_dma)
 
 		tx_ring->cur_tx_idx = 0;
 		tx_ring->clean_idx = 0;
+		tx_ring->skip_doorbell = 0U;
 
 #ifndef OSI_STRIPPED_LIB
 		/* Slot function parameter initialization */
@@ -1865,4 +2037,5 @@ void init_desc_ops(const struct osi_dma_priv_data *const osi_dma)
 
 	desc_ops_a[osi_dma->mac](&d_ops[osi_dma->mac]);
 }
+
 /** \endcond */

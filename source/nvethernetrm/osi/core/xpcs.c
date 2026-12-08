@@ -142,17 +142,37 @@ static inline nve32_t xpcs_set_speed(struct osi_core_priv_data *osi_core,
 
 static nve32_t xpcs_poll_flt_rx_link(struct osi_core_priv_data *osi_core)
 {
+	struct core_local *l_core = (struct core_local *)(void *)osi_core;
 	void *xpcs_base = osi_core->xpcs_base;
 	nve32_t cond = COND_NOT_MET;
-	nveu32_t retry = RETRY_COUNT;
-	nveu32_t count = 0;
+	nveu32_t count = 0U;
 	nve32_t ret = 0;
 	nveu32_t ctrl = 0;
 	nve32_t iter = 0;
 
+	/* CBB safety: if the controller clocks were gated (e.g. an SC7 suspend
+	 * pre-empted this bringup and ran the deinit path), do not touch XPCS
+	 * registers. Abort the session so the next SET_SPEED starts fresh. */
+	if (l_core->hw_init_successful != OSI_ENABLE) {
+		l_core->set_speed_in_progress = OSI_DISABLE;
+		ret = -1;
+		goto fail;
+	}
+
+	if (osi_core->link_loopback_mode != OSI_DISABLE) {
+		OSI_CORE_INFO((osi_core->osd), (OSI_LOG_ARG_HW_FAIL),
+			      ("Forcing XPCS Rx link stable for loopback\n"), (0ULL));
+		cond = COND_MET;
+	}
+
 	while (cond == COND_NOT_MET) {
-		if (count > retry) {
-			ret = -1;
+		if (count >= XPCS_POLL_CHUNK_ITERS) {
+			/* Bounded chunk exhausted but link not stable yet:
+			 * latch the in-progress state and yield to the caller.
+			 * The next SET_SPEED resumes this poll directly from
+			 * xpcs_init()/xlgpcs_init() (skipping re-init/start). */
+			l_core->set_speed_in_progress = OSI_ENABLE;
+			ret = OSI_SET_SPEED_IN_PROGRESS;
 			goto fail;
 		}
 		count++;
@@ -175,6 +195,9 @@ static nve32_t xpcs_poll_flt_rx_link(struct osi_core_priv_data *osi_core)
 
 	/* delay 10ms to wait the status propagate to MAC block */
 	osi_core->osd_ops.usleep(OSI_DELAY_10000US);
+
+	/* Link is stable: the chunked session is complete. */
+	l_core->set_speed_in_progress = OSI_DISABLE;
 
 fail:
 	return ret;
@@ -255,8 +278,12 @@ static inline void update_an_status(const struct osi_core_priv_data *const osi_c
  *
  * @param[in] osi_core: OSI core data structure.
  *
- * @retval 0 on success
- * @retval -1 on failure.
+ * @retval 0 on successful XPCS start and link up
+ * @retval OSI_SET_SPEED_IN_PROGRESS when the chunked link poll has not settled yet;
+ *         propagated from xpcs_poll_flt_rx_link() so the caller resumes the poll on
+ *         the next SET_SPEED
+ * @retval -1 on register write failure, AN timeout, speed config failure, rate adaptor
+ *            reset timeout, or link status failure
  */
 nve32_t xpcs_start(struct osi_core_priv_data *osi_core)
 {
@@ -326,7 +353,8 @@ fail:
  * @param[in] osi_core: OSI core data structure.
  *
  * @retval 0 on success
- * @retval -1 on failure.
+ * @retval OSI_SET_SPEED_IN_PROGRESS when the chunked link poll has not settled yet
+ * @retval -1 on failure
  */
 nve32_t xlgpcs_start(struct osi_core_priv_data *osi_core)
 {
@@ -519,6 +547,12 @@ static nve32_t xpcs_check_pcs_lock_status(struct osi_core_priv_data *osi_core)
 			cond = COND_MET;
 		} else {
 			if (count >= retry) {
+				if (osi_core->link_loopback_mode != OSI_DISABLE) {
+					OSI_CORE_INFO((osi_core->osd), (OSI_LOG_ARG_HW_FAIL),
+						      ("Forcing PCS block lock for loopback\n"), (0ULL));
+					ret = 0;
+					goto fail;
+				}
 				ret = -1;
 				goto fail;
 			}
@@ -925,8 +959,10 @@ fail:
  *
  * @param[in] osi_core: OSI core data structure.
  *
- * @retval 0 on success
- * @retval -1 on failure.
+ * @retval 0 on successful XPCS initialization or resumed-poll completion
+ * @retval OSI_SET_SPEED_IN_PROGRESS when the chunked link poll has not settled
+ *         yet and the caller must re-issue SET_SPEED to resume it
+ * @retval -1 on failure
  */
 nve32_t xpcs_init(struct osi_core_priv_data *osi_core)
 {
@@ -935,6 +971,14 @@ nve32_t xpcs_init(struct osi_core_priv_data *osi_core)
 	nveu32_t value = 0;
 	nveu32_t ctrl = 0;
 	nve32_t ret = 0;
+
+	/* A chunked XPCS link poll from a previous SET_SPEED is still in
+	 * progress: resume the poll instead of re-initializing XPCS. Returns
+	 * 0 (link up), OSI_SET_SPEED_IN_PROGRESS (poll again) or -1. */
+	if (l_core->set_speed_in_progress != OSI_DISABLE) {
+		ret = xpcs_poll_flt_rx_link(osi_core);
+		goto fail;
+	}
 
 	if (osi_core->pre_sil == 0x1U) {
 		OSI_CORE_ERR(osi_core->osd, OSI_LOG_ARG_HW_FAIL,
@@ -1020,8 +1064,10 @@ fail:
  *
  * @param[in] osi_core: OSI core data structure.
  *
- * @retval 0 on success
- * @retval -1 on failure.
+ * @retval 0 on success or resumed-poll completion
+ * @retval OSI_SET_SPEED_IN_PROGRESS when the chunked link poll has not settled
+ *         yet and the caller must re-issue SET_SPEED to resume it
+ * @retval -1 on failure
  */
 nve32_t xlgpcs_init(struct osi_core_priv_data *osi_core)
 {
@@ -1038,6 +1084,14 @@ nve32_t xlgpcs_init(struct osi_core_priv_data *osi_core)
 		OSI_CORE_ERR(osi_core->osd, OSI_LOG_ARG_HW_FAIL,
 			     "XLGPCS base is NULL", 0ULL);
 		ret = -1;
+		goto fail;
+	}
+
+	/* A chunked XLGPCS link poll from a previous SET_SPEED is still in
+	 * progress: resume the poll instead of re-initializing 25G XPCS.
+	 * Returns 0 (link up), OSI_SET_SPEED_IN_PROGRESS (poll again) or -1. */
+	if (l_core->set_speed_in_progress != OSI_DISABLE) {
+		ret = xpcs_poll_flt_rx_link(osi_core);
 		goto fail;
 	}
 

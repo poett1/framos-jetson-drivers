@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-/* SPDX-FileCopyrightText: Copyright (c) 2018-2025 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+/* SPDX-FileCopyrightText: Copyright (c) 2018-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
  * copy of this software and associated documentation files (the "Software"),
@@ -128,8 +128,8 @@ static inline nve32_t disable_intr(struct osi_dma_priv_data const *osi_dma,
  *    - Check each instance for allocation status
  *    - Return NULL if all MAX_DMA_INSTANCES are already allocated
  *  - Instance Initialization: Configure allocated DMA instance for use
+ *    - Clear dma_local structure to zero
  *    - Initialize magic number to instance address for integrity verification
- *    - Clear osi_dma_priv_data structure to zero
  *    - Return pointer to initialized osi_dma_priv_data structure
  *
  * @return struct osi_dma_priv_data* Returns DMA instance pointer:
@@ -157,10 +157,9 @@ struct osi_dma_priv_data *osi_get_dma(void)
 		goto fail;
 	}
 
+	osi_memset(&g_dma[i], 0, sizeof(struct dma_local));
 	g_dma[i].magic_num = (nveu64_t)&g_dma[i].osi_dma;
-
 	osi_dma = &g_dma[i].osi_dma;
-	osi_memset(osi_dma, 0, sizeof(struct osi_dma_priv_data));
 fail:
 #ifdef OSI_CL_FTRACE
 	slogf(0, 2, "%s : Function Exit\n", __func__);
@@ -186,6 +185,7 @@ nve32_t osi_release_dma(struct osi_dma_priv_data *osi_dma)
 
 	l_dma->magic_num = 0ULL;
 	l_dma->init_done = OSI_DISABLE;
+	l_dma->rx_ring_mask = 0U;
 
 fail:
 	return ret;
@@ -507,6 +507,10 @@ nve32_t osi_init_dma_ops(struct osi_dma_priv_data *osi_dma)
 #endif
 
 	l_dma->ops_p = &dma_gops[osi_dma->mac];
+	/* validate_ring_sz() guarantees a non-zero power-of-two ring size, so
+	 * rx_ring_mask is a valid power-of-two-minus-one mask after init.
+	 */
+	l_dma->rx_ring_mask = osi_dma->rx_ring_sz - 1U;
 	l_dma->init_done = OSI_ENABLE;
 
 fail:
@@ -1351,13 +1355,28 @@ nveu32_t osi_get_refill_rx_desc_cnt(const struct osi_dma_priv_data *const osi_dm
 #endif /* OSI_CL_FTRACE */
 
 	if ((rx_ring == OSI_NULL) ||
+	    (osi_dma->rx_ring_sz == 0U) ||
 	    (rx_ring->cur_rx_idx >= osi_dma->rx_ring_sz) ||
 	    (rx_ring->refill_idx >= osi_dma->rx_ring_sz)) {
 		goto fail;
 	}
 
+	/* SW-held slot discipline: refill_idx tracks one slot behind
+	 * cur_rx_idx after every refill cycle (the SW-held slot itself).
+	 * The raw modular distance therefore over-counts by 1 because the
+	 * SW-held slot does not need a fresh OSD allocation. Subtract that
+	 * bias so callers continue to see "0 = nothing to refill" at
+	 * steady state and "K = K newly drained slots".
+	 *
+	 * rx_ring_sz is validated during DMA ops initialization and is treated
+	 * as immutable afterward. This public helper derives the ring mask from
+	 * that API-visible size instead of reaching into dma_local.
+	 */
 	ret = (rx_ring->cur_rx_idx - rx_ring->refill_idx) &
 		(osi_dma->rx_ring_sz - 1U);
+	if (ret > 0U) {
+		ret = ret - 1U;
+	}
 fail:
 #ifdef OSI_CL_FTRACE
 	if ((osi_get_refill_rx_desc_cnt_cnt++ % 1000) == 0)
@@ -1376,6 +1395,8 @@ fail:
  * @param[in] l_dma: Local OSI DMA data structure.
  * @param[in] rx_ring: HW ring corresponding to Rx DMA channel.
  * @param[in] chan: Rx DMA channel number
+ * @param[out] rx_swcx_base: Rx SW context base pointer.
+ * @param[out] rx_desc_base: Rx descriptor base pointer.
  *
  * @note
  * API Group:
@@ -1386,11 +1407,12 @@ fail:
  * @retval 0 on success
  * @retval -1 on failure.
  */
-static inline nve32_t rx_dma_desc_dma_validate_args(
-					    struct osi_dma_priv_data *osi_dma,
-					    struct dma_local *l_dma,
-					    const struct osi_rx_ring *const rx_ring,
-					    nveu32_t chan)
+static inline nve32_t rx_dma_desc_dma_validate_args(struct osi_dma_priv_data *osi_dma,
+						    struct dma_local *l_dma,
+						    const struct osi_rx_ring *const rx_ring,
+						    nveu32_t chan,
+						    struct osi_rx_swcx **rx_swcx_base,
+						    struct osi_rx_desc **rx_desc_base)
 {
 	nve32_t ret = 0;
 
@@ -1399,8 +1421,13 @@ static inline nve32_t rx_dma_desc_dma_validate_args(
 		goto fail;
 	}
 
-	if (!((rx_ring != OSI_NULL) && (rx_ring->rx_swcx != OSI_NULL) &&
-	      (rx_ring->rx_desc != OSI_NULL))) {
+	if (osi_unlikely((rx_ring == OSI_NULL) ||
+			 (rx_swcx_base == OSI_NULL) ||
+			 (rx_desc_base == OSI_NULL) ||
+			 (rx_ring->rx_swcx == OSI_NULL) ||
+			 (rx_ring->rx_desc == OSI_NULL) ||
+			 (l_dma->rx_ring_mask == 0U) ||
+			 (l_dma->rx_ring_mask >= OSI_MGBE_MAX_RX_DESC_CNT))) {
 		OSI_DMA_ERR(osi_dma->osd, OSI_LOG_ARG_INVALID,
 			    "dma: Invalid pointers\n", 0ULL);
 		ret = -1;
@@ -1413,6 +1440,9 @@ static inline nve32_t rx_dma_desc_dma_validate_args(
 		ret = -1;
 		goto fail;
 	}
+
+	*rx_swcx_base = rx_ring->rx_swcx;
+	*rx_desc_base = rx_ring->rx_desc;
 
 fail:
 	return ret;
@@ -1497,9 +1527,16 @@ nve32_t osi_rx_dma_desc_init(struct osi_dma_priv_data *osi_dma,
 			     struct osi_rx_ring *rx_ring, nveu32_t chan)
 {
 	struct dma_local *l_dma = (struct dma_local *)(void *)osi_dma;
+	struct osi_rx_swcx *rx_swcx_base = OSI_NULL;
+	struct osi_rx_desc *rx_desc_base = OSI_NULL;
 	struct osi_rx_swcx *rx_swcx = OSI_NULL;
+	const struct osi_rx_swcx *next_rx_swcx = OSI_NULL;
 	struct osi_rx_desc *rx_desc = OSI_NULL;
 	nveu64_t tailptr = 0;
+	nveu32_t ring_mask = 0U;
+	nveu32_t next_refill_idx = 0U;
+	nveu32_t sw_held_idx = 0U;
+	struct osi_rx_swcx *sw_held_swcx = OSI_NULL;
 	nve32_t ret = 0;
 
 #ifdef OSI_CL_FTRACE
@@ -1507,23 +1544,48 @@ nve32_t osi_rx_dma_desc_init(struct osi_dma_priv_data *osi_dma,
 		slogf(0, 2, "%s : Function Entry\n", __func__);
 #endif /* OSI_CL_FTRACE */
 
-	if (rx_dma_desc_dma_validate_args(osi_dma, l_dma, rx_ring, chan) < 0) {
+	if (rx_dma_desc_dma_validate_args(osi_dma, l_dma, rx_ring, chan,
+					  &rx_swcx_base, &rx_desc_base) < 0) {
 		/* Return on arguments validation failure */
 		ret = -1;
 		goto fail;
 	}
+	ring_mask = l_dma->rx_ring_mask;
+	sw_held_idx = (rx_ring->cur_rx_idx - 1U) & ring_mask;
 
-	/* Refill buffers */
-	while ((rx_ring->refill_idx != rx_ring->cur_rx_idx) &&
+	/* SW-held slot discipline: stop refilling one slot before
+	 * cur_rx_idx so that one descriptor is always permanently SW-owned
+	 * (held back from HW). That slot becomes the new SW-held slot;
+	 * HW cannot lap past it because OWN stays 0. This keeps at least one
+	 * descriptor out of HW ownership, so compltd_rx_desc_cnt() can use
+	 * the previous SW consumer index, (cur_rx_idx - 1) mod N, as its
+	 * inclusive counting base without empty/full ambiguity.
+	 */
+	/* Refill buffers while preserving one valid SW-held slot. The current
+	 * marker slot is handed to HW in this iteration, and the next slot
+	 * becomes the new marker. Both slots must already have valid buffers
+	 * before the marker can move forward.
+	 */
+	while ((rx_ring->refill_idx != sw_held_idx) &&
 	       (rx_ring->refill_idx < osi_dma->rx_ring_sz)) {
-		rx_swcx = rx_ring->rx_swcx + rx_ring->refill_idx;
-		rx_desc = rx_ring->rx_desc + rx_ring->refill_idx;
+		next_refill_idx = rx_ring->refill_idx;
+		INCR_RX_DESC_INDEX(next_refill_idx, osi_dma->rx_ring_sz);
+		rx_swcx = &rx_swcx_base[rx_ring->refill_idx];
+		next_rx_swcx = &rx_swcx_base[next_refill_idx];
+		rx_desc = &rx_desc_base[rx_ring->refill_idx];
 
-		if ((rx_swcx->flags & OSI_RX_SWCX_BUF_VALID) != OSI_RX_SWCX_BUF_VALID) {
+		if (((rx_swcx->flags & next_rx_swcx->flags) &
+		     OSI_RX_SWCX_BUF_VALID) !=
+		    OSI_RX_SWCX_BUF_VALID) {
+			/* OSD alloc is not visible for a slot needed to advance
+			 * the marker. Leave refill_idx on the current SW-held
+			 * slot and retry later.
+			 */
 			break;
 		}
 
-		rx_swcx->flags = 0;
+		/* Preserve the OSD-owned AF_XDP marker across descriptor refill. */
+		rx_swcx->flags &= OSI_RX_SWCX_XSK_BUFF;
 
 		/* Populate the newly allocated buffer address */
 		rx_desc->rdes0 = L32(rx_swcx->buf_phy_addr);
@@ -1540,7 +1602,30 @@ nve32_t osi_rx_dma_desc_init(struct osi_dma_priv_data *osi_dma,
 		rx_dma_handle_ioc(osi_dma, rx_ring, rx_desc);
 		rx_desc->rdes3 |= RDES3_OWN;
 
-		INCR_RX_DESC_INDEX(rx_ring->refill_idx, osi_dma->rx_ring_sz);
+		rx_ring->refill_idx = next_refill_idx;
+	}
+
+	/* Install the current SW-held slot marker. This may be the target slot,
+	 * or an earlier slot if refill stopped because the next slot did not
+	 * have a valid replacement buffer yet.
+	 */
+	if (rx_ring->refill_idx < osi_dma->rx_ring_sz) {
+		sw_held_swcx = &rx_swcx_base[rx_ring->refill_idx];
+		if ((sw_held_swcx->flags & OSI_RX_SWCX_BUF_VALID) ==
+		    OSI_RX_SWCX_BUF_VALID) {
+			/* Preserve the OSD-owned AF_XDP marker. */
+			sw_held_swcx->flags =
+				(sw_held_swcx->flags & OSI_RX_SWCX_XSK_BUFF) |
+				OSI_RX_SWCX_SW_HELD | OSI_RX_SWCX_REUSE |
+				OSI_RX_SWCX_BUF_VALID;
+		} else {
+			/* Keep the held-slot boundary visible to RX completion,
+			 * but leave REUSE clear so OSD allocates a replacement.
+			 */
+			sw_held_swcx->flags =
+				(sw_held_swcx->flags & OSI_RX_SWCX_XSK_BUFF) |
+				OSI_RX_SWCX_SW_HELD;
+		}
 	}
 
 	/* Update the Rx tail ptr  whenever buffer is replenished to
@@ -1805,6 +1890,49 @@ fail:
 	if ((osi_hw_transmit_cnt++ % 1000) == 0)
 		slogf(0, 2, "%s : Function Exit\n", __func__);
 #endif /* OSI_CL_FTRACE */
+	return ret;
+}
+
+/**
+ * @brief osi_tx_doorbell - Ring the Tx doorbell for a deferred Tx batch
+ *
+ * Submit descriptors already prepared by osi_hw_transmit() while the
+ * caller held off the per-packet Tx tail pointer write with
+ * tx_ring->skip_doorbell. Descriptor ownership, descriptor write ordering
+ * as selected by tx_ring->skip_dmb, and cur_tx_idx updates remain per packet
+ * in osi_hw_transmit(). This API only writes the final Tx tail pointer once
+ * for the batch and does not add another descriptor barrier.
+ *
+ * @param[in] osi_dma: OSI DMA private data.
+ * @param[in] chan: DMA channel number.
+ *
+ * @return 0 on success, negative value on failure.
+ */
+nve32_t osi_tx_doorbell(struct osi_dma_priv_data *osi_dma, nveu32_t chan)
+{
+	struct dma_local *l_dma = (struct dma_local *)(void *)osi_dma;
+	nve32_t ret = 0;
+
+	if (osi_unlikely(dma_validate_args(osi_dma, l_dma) < 0)) {
+		ret = -1;
+		goto fail;
+	}
+
+	if (osi_unlikely(validate_dma_chan_num(osi_dma, chan) < 0)) {
+		ret = -1;
+		goto fail;
+	}
+
+	if (osi_unlikely(osi_dma->tx_ring[chan] == OSI_NULL)) {
+		OSI_DMA_ERR(osi_dma->osd, OSI_LOG_ARG_INVALID,
+			    "DMA: Invalid Tx ring\n", 0ULL);
+		ret = -1;
+		goto fail;
+	}
+
+	ret = hw_tx_doorbell(osi_dma, osi_dma->tx_ring[chan], chan);
+
+fail:
 	return ret;
 }
 

@@ -204,6 +204,8 @@ int macsec_close(struct macsec_priv_data *macsec_pdata)
 		devm_free_irq(dev, macsec_pdata->s_irq, macsec_pdata);
 		macsec_pdata->is_irq_allocated &= ~OSI_BIT(0);
 	}
+	macsec_pdata->loopback_mode = OSI_DISABLE;
+	pdata->osi_core->link_loopback_mode = OSI_DISABLE;
 	macsec_pdata->enabled = OSI_DISABLE;
 
 	PRINT_EXIT();

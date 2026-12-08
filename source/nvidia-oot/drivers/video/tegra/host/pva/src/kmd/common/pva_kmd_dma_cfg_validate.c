@@ -809,8 +809,7 @@ static void write_one_reloc(uint8_t ch_index, uint32_t desc_index,
 					info->reloc_off[slot_id]);
 	int64_t old_start_addr = info->slots[slot_id].start_addr;
 	int64_t old_end_addr = info->slots[slot_id].end_addr;
-	uint32_t shift_amount = (uint32_t)ch_index & 0x0FU;
-	uint32_t shift_result = (uint32_t)1U << shift_amount;
+	uint32_t shift_result = 0U;
 	uint16_t ch_mask_u16;
 	uint16_t new_mask;
 
@@ -819,6 +818,9 @@ static void write_one_reloc(uint8_t ch_index, uint32_t desc_index,
 	info->slots[slot_id].end_addr =
 		maxs64(access_entry->end_addr, old_end_addr);
 
+	if (ch_index < PVA_KMD_DMA_CHANNELS_PER_ENGINE) {
+		shift_result = (uint32_t)1U << ch_index;
+	}
 	ASSERT(shift_result <= (uint32_t)U16_MAX);
 	ch_mask_u16 = (uint16_t)shift_result;
 	new_mask = info->slots[slot_id].ch_use_mask | ch_mask_u16;

@@ -14,6 +14,7 @@ dtbo-y += tegra264-android.dtbo
 dtbo-y += tegra264-android-dummy-overlay.dtbo
 dtbo-y += tegra264-ftpm.dtbo
 dtbo-y += tegra264-p3740-0002+p3834-0008-pcie-disable-in-uefi-dynamic.dtbo
+dtbo-y += tegra264-p3740-0002+p3834-0008-qspi-nvme-usbc-host-overlay.dtbo
 dtbo-y += tegra264-p3971-camera-dual-hawk-ar0234-p3762-overlay.dtbo
 dtbo-y += tegra264-p3971-camera-dual-imx274-overlay.dtbo
 dtbo-y += tegra264-p3971-camera-eCAM130A-overlay.dtbo

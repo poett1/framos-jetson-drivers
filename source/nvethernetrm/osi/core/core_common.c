@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-/* SPDX-FileCopyrightText: Copyright (c) 2022-2025 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+/* SPDX-FileCopyrightText: Copyright (c) 2022-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
  * copy of this software and associated documentation files (the "Software"),
@@ -208,7 +208,7 @@ fail:
 nve32_t hw_set_speed(struct osi_core_priv_data *const osi_core, const nve32_t speed)
 {
 	struct core_local *l_core = (struct core_local *)(void *)osi_core;
-	nveu32_t  value;
+	nveu32_t  value = 0U;
 	nve32_t  ret = 0;
 	void *base = osi_core->base;
 	const nveu32_t mac_mcr[OSI_MAX_MAC_IP_TYPES] = {
@@ -216,103 +216,141 @@ nve32_t hw_set_speed(struct osi_core_priv_data *const osi_core, const nve32_t sp
 				MGBE_MAC_TMCR,
 				MGBE_MAC_TMCR
 			};
+	nveu32_t was_resume;
 
-	l_core->lane_status = OSI_DISABLE;
+	/* One-shot caller request (e.g. the mid-poll deadline elapsed): drop
+	 * any in-progress chunked poll so this call runs a fresh full lane
+	 * bringup. The flag is consumed here and cleared for the caller. */
+	if (osi_core->set_speed_force_fresh != OSI_DISABLE) {
+		l_core->set_speed_in_progress = OSI_DISABLE;
+		osi_core->set_speed_force_fresh = OSI_DISABLE;
+	}
 
-	if (((osi_core->mac == OSI_MAC_HW_EQOS) && (speed > OSI_SPEED_2500)) ||
-	    (((osi_core->mac == OSI_MAC_HW_MGBE) ||
-	    (osi_core->mac == OSI_MAC_HW_MGBE_T26X)) &&
-	    ((speed < OSI_SPEED_2500) && (speed > OSI_SPEED_25000)))) {
-		OSI_CORE_ERR(osi_core->osd, OSI_LOG_ARG_HW_FAIL,
-			     "unsupported speed\n", (nveul64_t)speed);
-		ret = -1;
-		goto fail;
-	}
-#ifdef MACSEC_SUPPORT
-	if ((osi_core->macsec_initialized == OSI_ENABLE) &&
-	    ((speed == OSI_SPEED_10) || (speed == OSI_SPEED_100)) &&
-	    ((osi_core->mac_ver == OSI_EQOS_MAC_5_40) || (osi_core->mac_ver == OSI_MGBE_MAC_4_20))) {
-		OSI_CORE_ERR(osi_core->osd, OSI_LOG_ARG_HW_FAIL,
-			     "unsupported speed when T264 MACSec is enabled\n", (nveul64_t)speed);
-		ret = -1;
-		goto fail;
-	}
-#endif  /* MACSEC_SUPPORT */
-	value = osi_readla(osi_core, ((nveu8_t *)base + mac_mcr[osi_core->mac]));
-	switch (speed) {
-#ifndef OSI_STRIPPED_LIB
-	case OSI_SPEED_10:
-		value |= EQOS_MCR_PS;
-		value &= ~EQOS_MCR_FES;
-		break;
-	case OSI_SPEED_100:
-		value |= EQOS_MCR_PS;
-		value |= EQOS_MCR_FES;
-		break;
-	case OSI_SPEED_2500:
-		if (osi_core->mac == OSI_MAC_HW_EQOS) {
-			value &= ~EQOS_MCR_PS;
-			value |= EQOS_MCR_FES;
-		} else {
-			value |= MGBE_MAC_TMCR_SS_2_5G;
+	/* Snapshot the resume state: a chunked XPCS poll from a previous
+	 * SET_SPEED may still be in progress. On resume we skip the MAC MCR
+	 * reconfiguration and the xpcs_start()/xlgpcs_start() setup, and only
+	 * let xpcs_init()/xlgpcs_init() run the next poll chunk. */
+	was_resume = l_core->set_speed_in_progress;
+
+	if (was_resume == OSI_DISABLE) {
+		l_core->lane_status = OSI_DISABLE;
+
+		if (((osi_core->mac == OSI_MAC_HW_EQOS) && (speed > OSI_SPEED_2500)) ||
+		    (((osi_core->mac == OSI_MAC_HW_MGBE) ||
+		    (osi_core->mac == OSI_MAC_HW_MGBE_T26X)) &&
+		    ((speed < OSI_SPEED_2500) || (speed > OSI_SPEED_25000)))) {
+			OSI_CORE_ERR(osi_core->osd, OSI_LOG_ARG_HW_FAIL,
+				     "unsupported speed\n", (nveul64_t)speed);
+			ret = -1;
+			goto fail;
 		}
-		break;
+#ifdef MACSEC_SUPPORT
+		if ((osi_core->macsec_initialized == OSI_ENABLE) &&
+		    ((speed == OSI_SPEED_10) || (speed == OSI_SPEED_100)) &&
+		    ((osi_core->mac_ver == OSI_EQOS_MAC_5_40) ||
+		     (osi_core->mac_ver == OSI_MGBE_MAC_4_20))) {
+			OSI_CORE_ERR(osi_core->osd, OSI_LOG_ARG_HW_FAIL,
+				     "unsupported speed when T264 MACSec is enabled\n",
+				     (nveul64_t)speed);
+			ret = -1;
+			goto fail;
+		}
+#endif  /* MACSEC_SUPPORT */
+		value = osi_readla(osi_core, ((nveu8_t *)base + mac_mcr[osi_core->mac]));
+		switch (speed) {
+#ifndef OSI_STRIPPED_LIB
+		case OSI_SPEED_10:
+			value |= EQOS_MCR_PS;
+			value &= ~EQOS_MCR_FES;
+			break;
+		case OSI_SPEED_100:
+			value |= EQOS_MCR_PS;
+			value |= EQOS_MCR_FES;
+			break;
+		case OSI_SPEED_2500:
+			if (osi_core->mac == OSI_MAC_HW_EQOS) {
+				value &= ~EQOS_MCR_PS;
+				value |= EQOS_MCR_FES;
+			} else {
+				value |= MGBE_MAC_TMCR_SS_2_5G;
+			}
+			break;
 #endif /* !OSI_STRIPPED_LIB */
-	case OSI_SPEED_1000:
-		value &= ~EQOS_MCR_PS;
-		value &= ~EQOS_MCR_FES;
-		break;
-	case OSI_SPEED_5000:
-		value |= MGBE_MAC_TMCR_SS_5G;
-		break;
-	case OSI_SPEED_10000:
-		value &= ~MGBE_MAC_TMCR_SS_10G;
-		break;
-	case OSI_SPEED_25000:
-		value &= ~MGBE_MAC_TMCR_SS_10G;
-		value |= MGBE_MAC_TMCR_SS_SPEED_25G;
-		break;
-	default:
-		ret = -1;
-		break;
+		case OSI_SPEED_1000:
+			value &= ~EQOS_MCR_PS;
+			value &= ~EQOS_MCR_FES;
+			break;
+		case OSI_SPEED_5000:
+			value |= MGBE_MAC_TMCR_SS_5G;
+			break;
+		case OSI_SPEED_10000:
+			value &= ~MGBE_MAC_TMCR_SS_10G;
+			break;
+		case OSI_SPEED_25000:
+			value &= ~MGBE_MAC_TMCR_SS_10G;
+			value |= MGBE_MAC_TMCR_SS_SPEED_25G;
+			break;
+		default:
+			ret = -1;
+			break;
+		}
+
+		if (ret == -1) {
+			goto fail;
+		}
+		osi_writela(osi_core, value, ((nveu8_t *)osi_core->base + mac_mcr[osi_core->mac]));
 	}
 
-	if (ret != -1) {
-		osi_writela(osi_core, value, ((nveu8_t *)osi_core->base + mac_mcr[osi_core->mac]));
-		if (osi_core->mac != OSI_MAC_HW_EQOS) {
-			if (speed == OSI_SPEED_25000) {
-				ret = xlgpcs_init(osi_core);
-				if (ret < 0) {
-					goto fail;
-				}
-
+	if (osi_core->mac != OSI_MAC_HW_EQOS) {
+		if (speed == OSI_SPEED_25000) {
+			/* xlgpcs_init() resumes the poll when was_resume is set,
+			 * otherwise it initializes 25G XPCS. */
+			ret = xlgpcs_init(osi_core);
+			if (ret < 0) {
+				/* -1 (fail) or OSI_SET_SPEED_IN_PROGRESS */
+				goto fail;
+			}
+			if (was_resume == OSI_DISABLE) {
 				ret = xlgpcs_start(osi_core);
 				if (ret < 0) {
 					goto fail;
 				}
-			} else {
-				ret = xpcs_init(osi_core);
-				if (ret < 0) {
-					goto fail;
-				}
-
+			}
+		} else {
+			/* xpcs_init() resumes the poll when was_resume is set,
+			 * otherwise it initializes XPCS. */
+			ret = xpcs_init(osi_core);
+			if (ret < 0) {
+				/* -1 (fail) or OSI_SET_SPEED_IN_PROGRESS */
+				goto fail;
+			}
+			if (was_resume == OSI_DISABLE) {
 				ret = xpcs_start(osi_core);
 				if (ret < 0) {
 					goto fail;
 				}
 			}
-			value = osi_readla(osi_core, (nveu8_t *)osi_core->base + MGBE_MAC_IER);
-			/* Enable Link Status interrupt only after lane bring up success */
-			value |= MGBE_IMR_RGSMIIIE;
-			osi_writela(osi_core, value, (nveu8_t *)osi_core->base + MGBE_MAC_IER);
-		} else if (osi_core->mac_ver == OSI_EQOS_MAC_5_40) {
-			ret = eqos_xpcs_init(osi_core);
-			if (ret < 0) {
-				goto fail;
-			}
 		}
+		/* ret == 0: link poll settled (reached by both a fresh bringup
+		 * and a resumed-poll success). Finish bringup by enabling the
+		 * Link Status interrupt. */
+		value = osi_readla(osi_core, (nveu8_t *)osi_core->base + MGBE_MAC_IER);
+		value |= MGBE_IMR_RGSMIIIE;
+		osi_writela(osi_core, value, (nveu8_t *)osi_core->base + MGBE_MAC_IER);
+	} else if (osi_core->mac_ver == OSI_EQOS_MAC_5_40) {
+		ret = eqos_xpcs_init(osi_core);
+		if (ret < 0) {
+			goto fail;
+		}
+	} else {
+		/* EQOS legacy: nothing else to do */
 	}
 
+	/* Chunked poll (if any) has settled; guarantee the latch is clear on
+	 * commit regardless of MAC path. MGBE already clears it in the poll
+	 * helper; this makes the invariant explicit for the EQOS/legacy paths
+	 * too, so no stale latch can survive a successful bringup. */
+	l_core->set_speed_in_progress = OSI_DISABLE;
 	l_core->lane_status = OSI_ENABLE;
 	osi_core->speed = speed;
 	if (osi_core->limit_pcs_log) {

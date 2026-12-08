@@ -49,6 +49,10 @@ set_channel_block_height(struct pva_dma_config_resource *dma_config,
 		uint8_t ch_index = (uint8_t)__builtin_ctz(ch_mask);
 		/* CERT INT34-C: ch_index from ctz(uint16_t) is guaranteed < 16 DMA channels */
 		ASSERT(ch_index < PVA_KMD_DMA_CHANNELS_PER_ENGINE);
+		if (ch_index >= dma_config->num_channels) {
+			pva_kmd_log_err("Block height channel out of range");
+			return PVA_INVAL;
+		}
 		if ((dma_config->ch_block_height_fixed_mask &
 		     ((uint16_t)1U << ch_index)) != 0U) {
 			/* If this bit is already set, it means block height cannot be changed.  */

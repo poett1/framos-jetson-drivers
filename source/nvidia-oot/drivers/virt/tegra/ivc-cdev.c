@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// SPDX-FileCopyrightText: Copyright (c) 2022-2025 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-FileCopyrightText: Copyright (c) 2022-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 
 #include <nvidia/conftest.h>
 
@@ -55,6 +55,54 @@ static dev_t ivc_dev;
 static const struct ivc_info_page *s_infop;
 /* setup_ivc() set guest id */
 static uint32_t s_guestid = INVALID_VMID;
+
+/*
+ * Notification address and type of a queue, for either layout of
+ * struct tegra_hv_queue_data. With the legacy layout this reproduces the
+ * historical selection: msi_ipa when set, trap_ipa otherwise.
+ */
+static uint64_t ivc_dev_get_noti_ipa(const struct tegra_hv_queue_data *qd)
+{
+#if defined(ENABLE_MSI_NOTIFY_FEATURE)
+	return qd->notify_addr;
+#else
+	if (qd->msi_ipa != 0ULL)
+		return qd->msi_ipa;
+
+	return qd->trap_ipa;
+#endif
+}
+
+#if defined(ENABLE_MSI_NOTIFY_FEATURE)
+static bool ivc_dev_ipa_in_region(uint64_t ipa, uint64_t base, uint64_t size)
+{
+	uint64_t end;
+
+	if ((size == 0ULL) || (ipa < base))
+		return false;
+
+	end = base + size;
+	if (end < base)
+		return false;
+
+	return ipa < end;
+}
+#endif
+
+static uint16_t ivc_dev_get_noti_type(const struct tegra_hv_queue_data *qd)
+{
+#if defined(ENABLE_MSI_NOTIFY_FEATURE)
+	if ((s_infop != NULL) &&
+	    ivc_dev_ipa_in_region(qd->notify_addr,
+				  s_infop->msi_region_base_ipa,
+				  s_infop->msi_region_size))
+		return IVC_MSI_IPA;
+
+	return IVC_TRAP_IPA;
+#else
+	return (qd->msi_ipa != 0ULL) ? IVC_MSI_IPA : IVC_TRAP_IPA;
+#endif
+}
 
 long ivc_dev_ioctl(struct file *filp, unsigned int cmd,
 	unsigned long arg);
@@ -218,12 +266,7 @@ static int ivc_dev_mmap(struct file *filp, struct vm_area_struct *vma)
 #ifdef SUPPORTS_TRAP_MSI_NOTIFICATION
 	} else if ((vma->vm_pgoff == (ivc_area_size >> PAGE_SHIFT)) &&
 			(map_region_sz <= PAGE_SIZE)) {
-		uint64_t noti_ipa = 0;
-
-		if (ivcd->qd->msi_ipa != 0)
-			noti_ipa = ivcd->qd->msi_ipa;
-		else if (ivcd->qd->trap_ipa != 0)
-			noti_ipa = ivcd->qd->trap_ipa;
+		uint64_t noti_ipa = ivc_dev_get_noti_ipa(ivcd->qd);
 
 		if (noti_ipa != 0) {
 			if (remap_pfn_range(vma, vma->vm_start,
@@ -285,13 +328,8 @@ long ivc_dev_ioctl(struct file *filp, unsigned int cmd,
 		info.queue_offset = ivcd->qd->offset;
 		info.area_size = ivc_area_size;
 #ifdef SUPPORTS_TRAP_MSI_NOTIFICATION
-		if (ivcd->qd->msi_ipa != 0) {
-			info.noti_ipa = ivcd->qd->msi_ipa;
-			info.noti_type = IVC_MSI_IPA;
-		} else {
-			info.noti_ipa = ivcd->qd->trap_ipa;
-			info.noti_type = IVC_TRAP_IPA;
-		}
+		info.noti_ipa = ivc_dev_get_noti_ipa(ivcd->qd);
+		info.noti_type = ivc_dev_get_noti_type(ivcd->qd);
 
 		info.noti_irq = ivcd->qd->raise_irq;
 #endif /* SUPPORTS_TRAP_MSI_NOTIFICATION */
@@ -628,10 +666,7 @@ int ivc_cdev_get_noti_type(uint32_t qid, uint32_t *noti_type)
 		struct ivc_dev *ivc = &ivc_dev_array[i];
 
 		if (ivc->qd->id == qid) {
-			if (ivc->qd->msi_ipa != 0)
-				*noti_type = IVC_MSI_IPA;
-			else
-				*noti_type = IVC_TRAP_IPA;
+			*noti_type = ivc_dev_get_noti_type(ivc->qd);
 			ret = 0;
 			DBG("found qid %d: noti_type=%d\n", qid, *noti_type);
 			break;

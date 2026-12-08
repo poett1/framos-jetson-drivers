@@ -2968,10 +2968,10 @@ static int rtw_recv_indicatepkt_check(union recv_frame *rframe, u8 *ehdr_pos, u3
 	struct recv_priv *recvpriv = &adapter->recvpriv;
 	struct ethhdr *ehdr = (struct ethhdr *)ehdr_pos;
 	struct rx_pkt_attrib *pattrib = &rframe->u.hdr.attrib;
+	struct mlme_priv	*pmlmepriv = &adapter->mlmepriv;
 #ifdef DBG_IP_R_MONITOR
 	int i;
 	struct mlme_ext_priv *pmlmeext = &adapter->mlmeextpriv;
-	struct mlme_priv	*pmlmepriv = &adapter->mlmepriv;
 	struct wlan_network *cur_network = &(pmlmepriv->cur_network);
 #endif/*DBG_IP_R_MONITOR*/
 	enum eap_type eapol_type;
@@ -2995,6 +2995,14 @@ static int rtw_recv_indicatepkt_check(union recv_frame *rframe, u8 *ehdr_pos, u3
 		if ((eapol_type == EAPOL_1_4 || eapol_type == EAPOL_3_4) && pattrib->encrypt == 0) {
 			rframe->u.hdr.psta->resp_nonenc_eapol_key_starttime = rtw_get_current_time();
 			RTW_INFO("Receive unencrypted eapol key\n");
+		}
+		if (eapol_type == EAPOL_1_4 &&
+		    check_fwstate(pmlmepriv, WIFI_STATION_STATE) &&
+		    adapter->securitypriv.dot11PrivacyAlgrthm != _NO_PRIVACY_) {
+			_irqL irqL;
+			_enter_critical_bh(&pmlmepriv->lock, &irqL);
+			set_fwstate(pmlmepriv, WIFI_UNDER_KEY_HANDSHAKE);
+			_exit_critical_bh(&pmlmepriv->lock, &irqL);
 		}
 	}
 #ifdef DBG_ARP_DUMP
