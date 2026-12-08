@@ -34,8 +34,10 @@ supports AGX Thor only.
 - `tests/hw/`: pytest suite for testing a camera setup on the Jetson, see
   [tests/hw/README.md](tests/hw/README.md).
 - `isp/` and `firmware/` are carried unchanged from l4t-r36.4.4. The ISP
-  override files are the Jetpack 6 ones (Jetpack 7.2 needs .nito files), and
-  `build/cross-compile_build.sh` has not been adapted to 39.2.1.
+  override files are the Jetpack 6 ones (Jetpack 7.2 needs .nito files).
+- `build/cross-compile_build.sh` uses the 39.2.1 paths from FRAMOS'
+  l4t-r39.2.1 release (noble kernel, `aarch64-none-linux-gnu` toolchain); it
+  has not been tested here.
 
 ## Build and install on stock Jetpack 7.2.1
 

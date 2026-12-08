@@ -79,3 +79,9 @@ l4t-r39.2.1 community port (2026-09-28)
     - Orin Nano (2026-11-12): imx900_rear_framos.nito regenerated for modes
       0, 1, 2, 3, 6, 7; Nano direct profile with the 2048x1536 V4L2 modes and
       Argus modes 0, 1, 2, 6, 7
+    - FRAMOS l4t-r39.2.1 release (v6.0.0.0) merged into the history, no file
+      taken over except (2026-12-08):
+        - p3767/p3768 overlays: jetson-header-name "Jetson 22pin CSI
+          Connector", as in NVIDIA's and FRAMOS' 39.2.1 overlays;
+          framos_jetsonio.py no longer adds a "24pin" header to jetson-io
+        - cross-compile_build.sh: 39.2.1 kernel, toolchain and DTB paths
