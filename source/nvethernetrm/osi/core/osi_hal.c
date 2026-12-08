@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-/* SPDX-FileCopyrightText: Copyright (c) 2021-2025 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+/* SPDX-FileCopyrightText: Copyright (c) 2021-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
  * copy of this software and associated documentation files (the "Software"),
@@ -397,6 +397,12 @@ static nve32_t osi_hal_hw_core_deinit(struct osi_core_priv_data *const osi_core)
 	l_core->ops_p->handle_common_intr(osi_core);
 
 	l_core->hw_init_successful = OSI_DISABLE;
+
+	/* A HW deinit (interface down or SC7 suspend) invalidates any chunked
+	 * SET_SPEED link poll that was still in progress. Clear the latch so
+	 * the next SET_SPEED starts a fresh lane bringup instead of resuming a
+	 * poll against clock-gated hardware. */
+	l_core->set_speed_in_progress = OSI_DISABLE;
 
 	if (l_core->state != OSI_SUSPENDED) {
 		/* Reset restore operation flags on interface down */

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-/* SPDX-FileCopyrightText: Copyright (c) 2021-2025 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+/* SPDX-FileCopyrightText: Copyright (c) 2021-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
  * copy of this software and associated documentation files (the "Software"),
@@ -4718,6 +4718,80 @@ static nve32_t macsec_coe_lc(struct osi_core_priv_data *const osi_core,
 }
 
 /**
+ * @brief macsec_coe_lkup_miss_intr_config - Configure CoE lookup miss IRQ
+ *
+ * @note
+ * Algorithm:
+ *  - Enable/disable Rx/Tx lookup miss interrupt during CoE operation
+ *  - Refer to MACSEC column of <<******, (sequence diagram)>> for API details.
+ *  - TraceID: ***********
+ *
+ * @param[in] osi_core: OSI core private data structure. used param macsec_base
+ * @param[in] enable: OSI_ENABLE or OSI_DISABLE
+ *
+ * @pre MACSEC needs to be out of reset and proper clock configured.
+ *
+ * @note
+ * API Group:
+ * - Initialization: No
+ * - Run time: Yes
+ * - De-initialization: No
+ *
+ * @retval 0 on success
+ * @retval -1 on failure
+ */
+static nve32_t macsec_coe_lkup_miss_intr_config(
+		struct osi_core_priv_data *const osi_core,
+		nveu32_t enable)
+{
+	nveu32_t val = 0;
+	nveu32_t lkup_miss = MACSEC_RX_LKUP_MISS | MACSEC_TX_LKUP_MISS;
+	nveu32_t lkup_miss_int_en =
+		MACSEC_RX_LKUP_MISS_INT_EN | MACSEC_TX_LKUP_MISS_INT_EN;
+	nveu8_t *addr = (nveu8_t *)osi_core->macsec_base;
+	nveu32_t macsec = osi_core->macsec;
+	nve32_t ret = 0;
+	const nveu32_t common_imr_reg[MAX_MACSEC_IP_TYPES] = {
+		MACSEC_COMMON_IMR,
+		MACSEC_COMMON_IMR_T26X
+	};
+	const nveu32_t common_isr_reg[MAX_MACSEC_IP_TYPES] = {
+		MACSEC_COMMON_ISR,
+		MACSEC_COMMON_ISR_T26X
+	};
+
+	if (macsec >= (nveu32_t)MAX_MACSEC_IP_TYPES) {
+		OSI_CORE_ERR(osi_core->osd, OSI_LOG_ARG_INVALID,
+			     "Invalid MACSEC IP type\n", (nveul64_t)macsec);
+		ret = -1;
+		goto exit;
+	}
+
+	if (enable == OSI_ENABLE) {
+		osi_macsec_writela(osi_core, lkup_miss,
+				   addr + common_isr_reg[macsec]);
+	}
+
+	val = osi_macsec_readla(osi_core,
+				addr + common_imr_reg[macsec]);
+	if (enable == OSI_ENABLE) {
+		val |= lkup_miss_int_en;
+	} else {
+		val &= ~lkup_miss_int_en;
+	}
+	osi_macsec_writela(osi_core, val,
+			   addr + common_imr_reg[macsec]);
+
+	if (enable == OSI_DISABLE) {
+		osi_macsec_writela(osi_core, lkup_miss,
+				   addr + common_isr_reg[macsec]);
+	}
+
+exit:
+	return ret;
+}
+
+/**
  * @brief macsec_coe_config - Configure the COE logic in MACSec controller
  *
  * @note
@@ -4738,7 +4812,8 @@ static nve32_t macsec_coe_lc(struct osi_core_priv_data *const osi_core,
  * - Run time: Yes
  * - De-initialization: No
  *
- * @retval 0
+ * @retval 0 on success
+ * @retval -1 on failure
  */
 static nve32_t macsec_coe_config(struct osi_core_priv_data *const osi_core,
 		nveu32_t coe_enable, nveu32_t coe_hdr_offset)
@@ -4747,6 +4822,13 @@ static nve32_t macsec_coe_config(struct osi_core_priv_data *const osi_core,
 	nveu8_t *addr = (nveu8_t *)osi_core->macsec_base;
 	nve32_t ret = 0;
 
+	if ((coe_enable & MACSEC_COE_ENABLE_MASK) == OSI_ENABLE) {
+		ret = macsec_coe_lkup_miss_intr_config(osi_core, OSI_DISABLE);
+		if (ret < 0) {
+			goto exit;
+		}
+	}
+
 	val = coe_enable & MACSEC_COE_ENABLE_MASK;
 	/* TODO - re-enable seq num check for production. This is just till HSB FPGA can be
 	 * fixed to use proper starting seq for every SOF. */
@@ -4754,6 +4836,14 @@ static nve32_t macsec_coe_config(struct osi_core_priv_data *const osi_core,
 	val |= (coe_hdr_offset & MACSEC_COE_HDROFST_MASK) << MACSEC_COE_HDROFST_SHIFT;
 	osi_macsec_writela(osi_core, val, addr + MACSEC_COE_CONFIG);
 
+	if ((coe_enable & MACSEC_COE_ENABLE_MASK) == OSI_NONE) {
+		ret = macsec_coe_lkup_miss_intr_config(osi_core, OSI_ENABLE);
+		if (ret < 0) {
+			goto exit;
+		}
+	}
+
+exit:
 	return ret;
 }
 

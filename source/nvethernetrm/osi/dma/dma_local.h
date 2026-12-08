@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright (c) 2019-2025 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-FileCopyrightText: Copyright (c) 2019-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
  * SPDX-License-Identifier: MIT
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
@@ -92,6 +92,26 @@ static inline nve32_t validate_dma_mac_ver_update_chans(nveu32_t mac,
 	}
 
 	return ret;
+}
+
+/**
+ * @brief osi_dma_readl_acquire - Acquire-load a memory mapped register.
+ *
+ * @param[in] addr: Memory mapped address.
+ *
+ * @pre Physical address has to be memory mapped and 32-bit aligned.
+ *
+ * @return Data from memory mapped register - success.
+ *
+ * @note
+ * API Group:
+ * - Initialization: No
+ * - Run time: Yes
+ * - De-initialization: No
+ */
+static inline nveu32_t osi_dma_readl_acquire(const void *addr)
+{
+	return __atomic_load_n((const volatile nveu32_t *)addr, __ATOMIC_ACQUIRE);
 }
 
 /**
@@ -232,6 +252,8 @@ struct dma_local {
 	nveu64_t magic_num;
 	/** Maximum number of DMA channels */
 	nveu32_t num_max_chans;
+	/** Rx ring mask derived from validated Rx ring size during init */
+	nveu32_t rx_ring_mask;
 	/** Exact MAC used across SOCs 0:Legacy EQOS, 1:Orin EQOS, 2:Orin MGBE */
 	nveu32_t l_mac_ver;
 };
@@ -325,6 +347,10 @@ void init_desc_ops(const struct osi_dma_priv_data *const osi_dma);
 nve32_t hw_transmit(struct osi_dma_priv_data *osi_dma,
 		    struct osi_tx_ring *tx_ring,
 		    nveu32_t dma_chan);
+
+nve32_t hw_tx_doorbell(const struct osi_dma_priv_data *const osi_dma,
+		       const struct osi_tx_ring *const tx_ring,
+		       nveu32_t dma_chan);
 
 /* Function prototype needed for misra */
 

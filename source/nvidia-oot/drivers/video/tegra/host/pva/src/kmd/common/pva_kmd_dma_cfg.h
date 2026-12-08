@@ -44,6 +44,12 @@
 #define PVA_KMD_DMA_CHANNELS_PER_ENGINE 16U
 
 /**
+ * @brief Descriptor-to-channel map value for a descriptor no channel uses
+ * Value: 0xFF
+ */
+#define PVA_KMD_INVALID_CH_IDX 0xFFU
+
+/**
  * @brief Enumeration of DMA frame replication modes
  *
  * @details Defines the different frame replication modes supported by the DMA engine.
@@ -237,6 +243,37 @@ enum pva_error pva_kmd_parse_dma_config(
 enum pva_error
 pva_kmd_dma_use_resources(struct pva_dma_config const *dma_cfg,
 			  struct pva_kmd_dma_resource_aux *dma_aux);
+
+/**
+ * @brief Build descriptor-to-channel mapping by tracing DMA channels
+ *
+ * @details Builds mapping table from descriptor indices to channel indices.
+ * With hardware sequencing enabled, the DMA ignores the channel's starting
+ * descriptor and descriptor links and runs only the descriptors its hardware
+ * sequencer program selects (DMA IAS, HW sequencing). So:
+ * - A channel with a hardware sequencer owns the descriptors its program
+ *   selects (@ref trace_hwseq_channel())
+ * - Any other channel owns its descriptor chain from the starting descriptor
+ *   via link_desc_id (@ref trace_chain())
+ * - A descriptor may be used by only one channel; a descriptor reached by
+ *   two channels is rejected
+ * Used to determine which channel owns each descriptor for relocation and
+ * block-height binding.
+ *
+ * @param[in] dma_config   DMA configuration containing channels/descriptors
+ * @param[in] hw_gen       PVA hardware generation
+ * @param[in,out] desc_to_ch  Descriptor index to channel index map with at
+ *                         least PVA_MAX_NUM_DMA_DESC entries, initialized to
+ *                         @ref PVA_KMD_INVALID_CH_IDX
+ *
+ * @retval PVA_SUCCESS             Mapping built
+ * @retval PVA_INVALID_DMA_CONFIG  A descriptor is used by multiple channels,
+ *                                 or the descriptor count exceeds
+ *                                 PVA_MAX_NUM_DMA_DESC
+ */
+enum pva_error
+pva_kmd_trace_dma_channels(struct pva_dma_config const *dma_config,
+			   enum pva_hw_gen hw_gen, uint8_t *desc_to_ch);
 
 /**
  * @brief Validate DMA configuration against hardware constraints

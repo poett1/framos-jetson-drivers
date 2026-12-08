@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * SPDX-FileCopyrightText: Copyright (c) 2022-2025 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-FileCopyrightText: Copyright (c) 2022-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
  */
 
 #include <nvidia/conftest.h>
@@ -315,6 +315,40 @@ static int tegra_hv_add_ivc(struct tegra_hv_data *hvd,
 		return -ENODEV;
 	}
 
+#if defined(ENABLE_MSI_NOTIFY_FEATURE)
+	/*
+	 * Unified notification address: the region it falls in decides
+	 * between MSI and trap based notification. The 32-bit notification
+	 * write must fit inside that region.
+	 */
+	if (qd->notify_addr != 0ULL) {
+		if ((ivc_notify.msi_region_size >= sizeof(uint32_t)) &&
+		    (qd->notify_addr >= ivc_notify.msi_region_base_ipa) &&
+		    (qd->notify_addr <= ivc_notify.msi_region_end_ipa -
+					 (sizeof(uint32_t) - 1U))) {
+			va_offset = qd->notify_addr -
+				    ivc_notify.msi_region_base_ipa;
+			ivc->cookie.notify_va =
+				(uint32_t *)(ivc_notify.msi_region_base_va +
+				va_offset);
+		} else if ((ivc_notify.trap_region_size >= sizeof(uint32_t)) &&
+			   (qd->notify_addr >= ivc_notify.trap_region_base_ipa) &&
+			   (qd->notify_addr <= ivc_notify.trap_region_end_ipa -
+						(sizeof(uint32_t) - 1U))) {
+			va_offset = qd->notify_addr -
+				    ivc_notify.trap_region_base_ipa;
+			ivc->cookie.notify_va =
+				(uint32_t *)(ivc_notify.trap_region_base_va +
+				va_offset);
+		} else {
+			ERR("ivc%u: notify address outside MSI and trap regions\n",
+			    qd->id);
+			return -EINVAL;
+		}
+	} else if (WARN_ON(ivc->cookie.notify_va == NULL)) {
+		return -EINVAL;
+	}
+#else
 	if (qd->msi_ipa != 0U) {
 		if (WARN_ON(ivc_notify.msi_region_size == 0UL))
 			return -EINVAL;
@@ -341,6 +375,7 @@ static int tegra_hv_add_ivc(struct tegra_hv_data *hvd,
 		if (WARN_ON(ivc->cookie.notify_va == NULL))
 			return -EINVAL;
 	}
+#endif /* ENABLE_MSI_NOTIFY_FEATURE */
 
 #if defined(NV_TEGRA_IVC_STRUCT_HAS_IOSYS_MAP)
 	ret = tegra_ivc_init(&ivc->ivc, NULL, &rx_map, 0, &tx_map, 0, qd->nframes,

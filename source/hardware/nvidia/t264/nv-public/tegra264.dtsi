@@ -3605,8 +3605,8 @@
 			clock-names = "uartclk", "apb_pclk";
 			assigned-clocks = <&bpmp TEGRA264_CLK_UART4>;
 			assigned-clock-parents = <&bpmp TEGRA264_CLK_PLLP_OUT0>;
-			dmas = <&gpcdma 13 23 TEGRA_SID_GPCDMA>,
-			       <&gpcdma 13 13 TEGRA_SID_GPCDMA>;
+			dmas = <&gpcdma 13 23 TEGRA264_GPCDMA_SID_UART4>,
+			       <&gpcdma 13 13 TEGRA264_GPCDMA_SID_UART4>;
 			dma-names = "rx", "tx";
 			iommus = <&smmu1_mmu TEGRA264_GPCDMA_SID_UART4>;
 			dma-coherent;
@@ -3625,8 +3625,8 @@
 			clock-names = "uartclk", "apb_pclk";
 			assigned-clocks = <&bpmp TEGRA264_CLK_UART5>;
 			assigned-clock-parents = <&bpmp TEGRA264_CLK_PLLP_OUT0>;
-			dmas = <&gpcdma 11 11 TEGRA_SID_GPCDMA>,
-			       <&gpcdma 11 21 TEGRA_SID_GPCDMA>;
+			dmas = <&gpcdma 11 11 TEGRA264_GPCDMA_SID_UART5>,
+			       <&gpcdma 11 21 TEGRA264_GPCDMA_SID_UART5>;
 			dma-names = "rx", "tx";
 			iommus = <&smmu1_mmu TEGRA264_GPCDMA_SID_UART5>;
 			dma-coherent;
@@ -3660,8 +3660,8 @@
 			clock-names = "uartclk", "apb_pclk";
 			assigned-clocks = <&bpmp TEGRA264_CLK_UART9>;
 			assigned-clock-parents = <&bpmp TEGRA264_CLK_PLLP_OUT0>;
-			dmas = <&gpcdma 10 10 TEGRA_SID_GPCDMA>,
-			       <&gpcdma 10 20 TEGRA_SID_GPCDMA>;
+			dmas = <&gpcdma 10 10 TEGRA264_GPCDMA_SID_UART9>,
+			       <&gpcdma 10 20 TEGRA264_GPCDMA_SID_UART9>;
 			dma-names = "rx", "tx";
 			iommus = <&smmu1_mmu TEGRA264_GPCDMA_SID_UART9>;
 			dma-coherent;
@@ -3680,8 +3680,8 @@
 			clock-names = "uartclk", "apb_pclk";
 			assigned-clocks = <&bpmp TEGRA264_CLK_UART10>;
 			assigned-clock-parents = <&bpmp TEGRA264_CLK_PLLP_OUT0>;
-			dmas = <&gpcdma 12 12 TEGRA_SID_GPCDMA>,
-			       <&gpcdma 12 22 TEGRA_SID_GPCDMA>;
+			dmas = <&gpcdma 12 12 TEGRA264_GPCDMA_SID_UART10>,
+			       <&gpcdma 12 22 TEGRA264_GPCDMA_SID_UART10>;
 			dma-names = "rx", "tx";
 			iommus = <&smmu1_mmu TEGRA264_GPCDMA_SID_UART10>;
 			dma-coherent;
@@ -5359,6 +5359,7 @@
 
 			linux,pci-domain = <0x2>;
 			nvidia,bpmp = <&bpmp 0x2>;
+			nvidia,host1x = <&host1x>;
 		};
 
 		pcie@a808440000 {
@@ -5475,6 +5476,7 @@
 
 			linux,pci-domain = <0x4>;
 			nvidia,bpmp = <&bpmp 0x4>;
+			nvidia,host1x = <&host1x>;
 		};
 
 		pcie@a808480000 {
@@ -5551,6 +5553,7 @@
 
 			linux,pci-domain = <0x5>;
 			nvidia,bpmp = <&bpmp 0x5>;
+			nvidia,host1x = <&host1x>;
 		};
 
 		mgbe_riit_config: mgbe-riit-config {
@@ -5784,6 +5787,9 @@
 			clock-names = "mac", "tx", "mgbe", "macsec", "tx-pcs", "ptp-ref",
 				      "rx-input", "rx-pcs-input", "tx-m", "rx-input-m",
 				      "rx-pcs-m", "utmi_pll1_clk", "pll_bpmpcam", "tx_ser", "rx_ser";
+
+			power-domains = <&bpmp TEGRA264_POWER_DOMAIN_MGBE0>;
+
 			nvidia,num-dma-chans = <4>;
 			nvidia,dma-chans = <0 1 2 3>;
 			iommus = <&smmu0_mmu TEGRA_SID_MGBE0_VF0>;
@@ -5857,6 +5863,9 @@
 			clock-names = "mac", "tx", "mgbe", "macsec", "tx-pcs", "ptp-ref",
 				      "rx-input", "rx-pcs-input", "tx-m", "rx-input-m",
 				      "rx-pcs-m", "utmi_pll1_clk", "pll_bpmpcam", "tx_ser", "rx_ser";
+
+			power-domains = <&bpmp TEGRA264_POWER_DOMAIN_MGBE1>;
+
 			iommus = <&smmu0_mmu TEGRA_SID_MGBE1_VF0>;
 			nvidia,num-dma-chans = <4>;
 			nvidia,dma-chans = <0 1 2 3>;
@@ -5929,6 +5938,9 @@
 			clock-names = "mac", "tx", "mgbe", "macsec", "tx-pcs", "ptp-ref",
 				      "rx-input", "rx-pcs-input", "tx-m", "rx-input-m",
 				      "rx-pcs-m", "utmi_pll1_clk", "pll_bpmpcam", "tx_ser", "rx_ser";
+
+			power-domains = <&bpmp TEGRA264_POWER_DOMAIN_MGBE2>;
+
 			iommus = <&smmu0_mmu TEGRA_SID_MGBE2_VF0>;
 			nvidia,num-dma-chans = <4>;
 			nvidia,dma-chans = <0 1 2 3>;
@@ -6001,6 +6013,9 @@
 			clock-names = "mac", "tx", "mgbe", "macsec", "tx-pcs", "ptp-ref",
 				      "rx-input", "rx-pcs-input", "tx-m", "rx-input-m",
 				      "rx-pcs-m", "utmi_pll1_clk", "pll_bpmpcam", "tx_ser", "rx_ser";
+
+			power-domains = <&bpmp TEGRA264_POWER_DOMAIN_MGBE3>;
+
 			iommus = <&smmu0_mmu TEGRA_SID_MGBE3_VF0>;
 			nvidia,num-dma-chans = <4>;
 			nvidia,dma-chans = <0 1 2 3>;
@@ -6864,6 +6879,7 @@
 			cache-line-size = <64>;
 			cache-sets = <2048>;
 			cache-unified;
+			next-level-cache = <&l3_cache>;
 		};
 
 		l2c_1: l2-cache-1 {
@@ -6873,6 +6889,7 @@
 			cache-line-size = <64>;
 			cache-sets = <2048>;
 			cache-unified;
+			next-level-cache = <&l3_cache>;
 		};
 
 		l2c_2: l2-cache-2 {
@@ -6882,6 +6899,7 @@
 			cache-line-size = <64>;
 			cache-sets = <2048>;
 			cache-unified;
+			next-level-cache = <&l3_cache>;
 		};
 
 		l2c_3: l2-cache-3 {
@@ -6891,6 +6909,7 @@
 			cache-line-size = <64>;
 			cache-sets = <2048>;
 			cache-unified;
+			next-level-cache = <&l3_cache>;
 		};
 
 		l2c_4: l2-cache-4 {
@@ -6900,6 +6919,7 @@
 			cache-line-size = <64>;
 			cache-sets = <2048>;
 			cache-unified;
+			next-level-cache = <&l3_cache>;
 		};
 
 		l2c_5: l2-cache-5 {
@@ -6909,6 +6929,7 @@
 			cache-line-size = <64>;
 			cache-sets = <2048>;
 			cache-unified;
+			next-level-cache = <&l3_cache>;
 		};
 
 		l2c_6: l2-cache-6 {
@@ -6918,6 +6939,7 @@
 			cache-line-size = <64>;
 			cache-sets = <2048>;
 			cache-unified;
+			next-level-cache = <&l3_cache>;
 		};
 
 		l2c_7: l2-cache-7 {
@@ -6927,6 +6949,7 @@
 			cache-line-size = <64>;
 			cache-sets = <2048>;
 			cache-unified;
+			next-level-cache = <&l3_cache>;
 		};
 
 		l2c_8: l2-cache-8 {
@@ -6936,6 +6959,7 @@
 			cache-line-size = <64>;
 			cache-sets = <2048>;
 			cache-unified;
+			next-level-cache = <&l3_cache>;
 		};
 
 		l2c_9: l2-cache-9 {
@@ -6945,6 +6969,7 @@
 			cache-line-size = <64>;
 			cache-sets = <2048>;
 			cache-unified;
+			next-level-cache = <&l3_cache>;
 		};
 
 		l2c_10: l2-cache-10 {
@@ -6954,6 +6979,7 @@
 			cache-line-size = <64>;
 			cache-sets = <2048>;
 			cache-unified;
+			next-level-cache = <&l3_cache>;
 		};
 
 		l2c_11: l2-cache-11 {
@@ -6963,6 +6989,7 @@
 			cache-line-size = <64>;
 			cache-sets = <2048>;
 			cache-unified;
+			next-level-cache = <&l3_cache>;
 		};
 
 		l2c_12: l2-cache-12 {
@@ -6972,6 +6999,7 @@
 			cache-line-size = <64>;
 			cache-sets = <2048>;
 			cache-unified;
+			next-level-cache = <&l3_cache>;
 		};
 
 		l2c_13: l2-cache-13 {
@@ -6981,6 +7009,7 @@
 			cache-line-size = <64>;
 			cache-sets = <2048>;
 			cache-unified;
+			next-level-cache = <&l3_cache>;
 		};
 
 	        idle-states {
@@ -7080,6 +7109,17 @@
 				};
 			};
 		};
+	};
+
+	l3_cache: l3-cache {
+		compatible = "cache";
+		cache-level = <0x03>;
+		cache-unified;
+		cache-size = <0x1000000>;
+		cache-sets = <0x4000>;
+		cache-id = <0x00>;
+		cache-line-size = <0x40>;
+		cache-block-size = <0x40>;
 	};
 
 	bpmp: bpmp {
@@ -8501,6 +8541,7 @@
 		compatible = "nvidia,tegra-camrtc-capture-coe";
 		nvidia,cam_controller = <&tegra_rce>;
 		nvidia,eth_controller = <&mgbe0>;
+		nvidia,rx-desc-ring-size = <65536>;
 		status = "disabled";
 	};
 
@@ -8508,6 +8549,7 @@
 		compatible = "nvidia,tegra-camrtc-capture-coe";
 		nvidia,cam_controller = <&tegra_rce>;
 		nvidia,eth_controller = <&mgbe1>;
+		nvidia,rx-desc-ring-size = <65536>;
 		status = "disabled";
 	};
 
@@ -8515,6 +8557,7 @@
 		compatible = "nvidia,tegra-camrtc-capture-coe";
 		nvidia,cam_controller = <&tegra_rce>;
 		nvidia,eth_controller = <&mgbe2>;
+		nvidia,rx-desc-ring-size = <65536>;
 		status = "disabled";
 	};
 
@@ -8522,6 +8565,7 @@
 		compatible = "nvidia,tegra-camrtc-capture-coe";
 		nvidia,cam_controller = <&tegra_rce>;
 		nvidia,eth_controller = <&mgbe3>;
+		nvidia,rx-desc-ring-size = <65536>;
 		status = "disabled";
 	};
 
@@ -10234,6 +10278,8 @@
 			freq_hz = <30>;
 			duty_cycle = <25>;
 			offset_ms = <0>;
+			pinmux-gpios = <&gpio_aon TEGRA264_AON_GPIO(DD, 7) GPIO_ACTIVE_LOW>;
+			/* Legacy GPIO property */
 			gpio_pinmux = <&gpio_aon TEGRA264_AON_GPIO(DD, 7) GPIO_ACTIVE_LOW>;
 			status = "disabled";
 		};

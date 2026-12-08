@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright (c) 2018-2025 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-FileCopyrightText: Copyright (c) 2018-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
  * SPDX-License-Identifier: MIT
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
@@ -175,6 +175,18 @@ typedef my_lint_64		nvel64_t;
 #define COND_MET	0
 #define COND_NOT_MET	1
 #define RETRY_ONCE	1U
+/**
+ * @brief Resumable SET_SPEED poll is still in progress.
+ *
+ * Returned by hw_set_speed() (via OSI_CMD_SET_SPEED) when the chunked XPCS
+ * link poll has run one bounded chunk but the link is not stable yet. It is
+ * negative on purpose: callers that only test "ret < 0" (e.g. the L4T
+ * set_speed workqueue) treat it like a not-yet-up retry and simply re-issue
+ * SET_SPEED, which resumes the poll from xpcs_init()/xlgpcs_init(). Callers
+ * that want a different re-arm cadence (e.g. the hvrtos link monitor) can
+ * test for this exact value.
+ */
+#define OSI_SET_SPEED_IN_PROGRESS	(-2)
 /* 7usec is minimum to use usleep, anything less should use udelay, set to 10us */
 #define MIN_USLEEP_10US		10U
 /** @} */
@@ -1959,6 +1971,8 @@ struct osi_core_priv_data {
 	struct rchlist_index rch_index[RCHLIST_SIZE];
 	/** Flag which decides COE is enabled(1) or disabled(0) */
 	nveu32_t coe_enable;
+	/** Internal loopback link override enabled(1) or disabled(0) */
+	nveu32_t link_loopback_mode;
 	/** cfg structure for COE */
 	struct osi_mgbe_coe mgbe_coe;
 	/** Parameter indicates the current operating speed */
@@ -1976,6 +1990,17 @@ struct osi_core_priv_data {
 	nveu32_t pcs_success_logged;
 	/** Flag to limit PCS success log */
 	nveu32_t limit_pcs_log;
+	/** One-shot request from the OS driver to abandon any in-progress
+	 * chunked SET_SPEED link poll and start a fresh full lane bringup on
+	 * the next OSI_CMD_SET_SPEED. The caller (which owns the wall-clock
+	 * re-arm timer) sets OSI_ENABLE when its mid-poll deadline elapses;
+	 * hw_set_speed() consumes it and clears it back to OSI_DISABLE.
+	 * Setting this is only meaningful while a chunked SET_SPEED poll may
+	 * still be in flight (a prior OSI_CMD_SET_SPEED returned
+	 * OSI_SET_SPEED_IN_PROGRESS); otherwise it is a harmless no-op. Its
+	 * effect is gated by an OSI-internal latch (set_speed_in_progress in
+	 * core_local.h) that is not exposed in this public header. */
+	nveu32_t set_speed_force_fresh;
 };
 
 /**

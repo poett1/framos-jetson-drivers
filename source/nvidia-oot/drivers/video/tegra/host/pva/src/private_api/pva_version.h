@@ -9,7 +9,7 @@ extern "C" {
 #endif
 
 /** rief Specifies the PVA system software commit ID. */
-#define PVA_SYSSW_COMMIT_ID "8c8c057f71ef2df5566172eaa51050c8c4470618"
+#define PVA_SYSSW_COMMIT_ID "1f3af77d685b92b30485f1a398c21436531256fd"
 
 #ifdef __cplusplus
 }

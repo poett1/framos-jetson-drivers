@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright (c) 2018-2025 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * SPDX-FileCopyrightText: Copyright (c) 2018-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
  * SPDX-License-Identifier: MIT
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
@@ -220,8 +220,12 @@
 #define OSI_RX_SWCX_REUSE	OSI_BIT(0)
 /** Rx swcx flag to indicate buffer is valid */
 #define OSI_RX_SWCX_BUF_VALID	OSI_BIT(1)
+/** Rx swcx flag to indicate descriptor is held back from HW */
+#define OSI_RX_SWCX_SW_HELD	OSI_BIT(2)
 /** Rx swcx flag to indicate packet is processed by driver */
 #define OSI_RX_SWCX_PROCESSED	OSI_BIT(3)
+/** Rx swcx flag to indicate buffer is from AF_XDP XSK pool */
+#define OSI_RX_SWCX_XSK_BUFF	OSI_BIT(4)
 
 /** @} */
 
@@ -357,7 +361,12 @@ struct osi_rx_swcx {
 	 *  valid bits are as below
 	 *  NVETHERNET_CL$OSI_RX_SWCX_REUSE
 	 *  NVETHERNET_CL$OSI_RX_SWCX_BUF_VALID
+	 *  NVETHERNET_CL$OSI_RX_SWCX_SW_HELD
 	 *  NVETHERNET_CL$OSI_RX_SWCX_PROCESSED
+	 *  NVETHERNET_CL$OSI_RX_SWCX_XSK_BUFF
+	 *  OSD must initialize this field before OSI descriptor init.
+	 *  OSI preserves OSI_RX_SWCX_XSK_BUFF while updating ownership
+	 *  and refill state for descriptors backed by AF_XDP UMEM.
 	 */
 	nveu32_t flags;
 	/** nvsocket data index. Max value is ULONG_MAX */
@@ -615,8 +624,16 @@ struct osi_tx_ring {
 	 *  adjusted for every delta greater than equal to intr_desc_count.
 	 */
 	nveu32_t desc_cnt;
-	/** flag to skip memory barrier. Valid values are 1 or 0 */
+	/** Flag controlling the descriptor write barrier in osi_hw_transmit().
+	 *  A value of 0 applies the barrier and 1 skips it.
+	 */
 	nveu32_t skip_dmb;
+	/** Flag controlling the Tx tail pointer (doorbell) MMIO write. A value
+	 *  of 0 writes the doorbell in osi_hw_transmit() and 1 defers it so a
+	 *  batch can be published with one osi_tx_doorbell() call. This flag
+	 *  does not alter skip_dmb or the per-packet cur_tx_idx update.
+	 */
+	nveu32_t skip_doorbell;
 };
 
 /**
@@ -1076,6 +1093,53 @@ nve32_t osi_set_rx_buf_len(struct osi_dma_priv_data *osi_dma);
  */
 #endif
 nve32_t osi_hw_transmit(struct osi_dma_priv_data *osi_dma, nveu32_t chan);
+
+/**
+ * @brief
+ * Description: Write the Tx tail pointer for a deferred batch
+ *
+ * @param[in, out] osi_dma: OSI DMA private data.
+ * - Valid range: Any valid memory address except NULL.
+ * @param[in] chan: DMA Tx channel number.
+ * - Valid range: 0 to OSI_EQOS_MAX_NUM_CHANS - 1 for EQOS and
+ *   0 to OSI_MGBE_MAX_NUM_CHANS - 1 for MGBE.
+ *
+ * @pre
+ *  - DMA HW initialization must be completed successfully.
+ *  - DMA channel must be started.
+ *  - Caller must hold the Tx queue lock.
+ *  - Set tx_ring->skip_doorbell to 1 and prepare one or more packets with
+ *    osi_hw_transmit(). Restore skip_doorbell to 0 before calling this API.
+ *  - Descriptor ordering is controlled by tx_ring->skip_dmb in
+ *    osi_hw_transmit(); this API only performs the final tail-pointer MMIO.
+ *
+ * @usage
+ * - Allowed context for the API call
+ *  - Interrupt handler: No
+ *  - Signal handler: No
+ *  - Thread safe: No
+ *  - Async/Sync: Sync
+ *  - Required Privileges: None
+ * - API Group:
+ *  - Initialization: No
+ *  - Run time: Yes
+ *  - De-initialization: No
+ *
+ * @retval 0 on success
+ * @retval -1 on failure
+ * - invalid argument
+ * - invalid dma channel number
+ * - invalid tx ring
+ */
+#ifdef DOXYGEN_ICD
+/**
+ *
+ * @dir
+ *  forward
+ *
+ */
+#endif
+nve32_t osi_tx_doorbell(struct osi_dma_priv_data *osi_dma, nveu32_t chan);
 
 /**
  * @brief
