@@ -105,6 +105,8 @@ int cam_gpio_ctrl(struct device *dev,
 	int pin_val;
 	bool found = false;
 
+	/* g_mutex keeps cam_gpio_deregister() from freeing an entry under us */
+	mutex_lock(&g_mutex);
 	list_for_each_entry(next_gpio, &cam_gpio_list, list) {
 		mutex_lock(&next_gpio->mutex);
 		if (next_gpio->gpio_num == pin_num) {
@@ -116,6 +118,7 @@ int cam_gpio_ctrl(struct device *dev,
 					 "%s: state cnt can't be < 0\n",
 					 __func__);
 				mutex_unlock(&next_gpio->mutex);
+				mutex_unlock(&g_mutex);
 				return err;
 			}
 
@@ -138,6 +141,7 @@ int cam_gpio_ctrl(struct device *dev,
 		}
 		mutex_unlock(&next_gpio->mutex);
 	}
+	mutex_unlock(&g_mutex);
 
 	if (!found)
 		dev_dbg(dev,
