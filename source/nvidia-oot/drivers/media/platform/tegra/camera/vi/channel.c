@@ -781,9 +781,16 @@ tegra_channel_queue_setup(struct vb2_queue *vq,
 		}
 	} else {
 		sizes[0] = chan->format.sizeimage;
+		/*
+		 * FRAMOS: room behind the image for the sensor's embedded data
+		 * lines, which vi5_setup_surface() captures into the frame buffer
+		 * when they fit. Only for buffers the driver allocates: buffers
+		 * user space brings are sized from G_FMT's sizeimage, and for
+		 * those the embedded data goes to the channel's own buffer.
+		 */
+		if (vq->memory == VB2_MEMORY_MMAP)
+			sizes[0] += EMBEDDED_DATA_BUFFER_ZONE_SIZE + EMBEDDED_DATA_MAX_SIZE;
 	}
-
-	sizes[0] = chan->format.sizeimage + EMBEDDED_DATA_MAX_SIZE + EMBEDDED_DATA_BUFFER_ZONE_SIZE;
 
 	*nplanes = 1;
 	alloc_devs[0] = tegra_channel_get_vi_unit(chan);
@@ -2233,12 +2240,14 @@ __tegra_channel_try_format(struct tegra_channel *chan,
 	if (fmt.format.code != vfmt->code) {
 
 		vfmt = tegra_core_get_format_by_code(chan, fmt.format.code, 0);
-		pix->pixelformat = vfmt->fourcc;
-
-		/* Use the channel format if pixformat is not supported */
-		if (!vfmt) {
+		if (vfmt) {
+			pix->pixelformat = vfmt->fourcc;
+		} else {
+			/* Use the channel format if pixformat is not supported */
 			pix->pixelformat = chan->format.pixelformat;
 			vfmt = tegra_core_get_format_by_fourcc(chan, pix->pixelformat);
+			if (!vfmt)
+				return -EINVAL;
 		}
 
 		fmt.which = V4L2_SUBDEV_FORMAT_TRY;
