@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# This script builds and installs, on the Jetson itself (stock Jetpack 7.2.1):
+# This script builds and installs, on the Jetson itself (stock Jetpack 7.2.2):
 # out-of-tree kernel modules & device tree overlays
 #
 # Usage: source target_build.sh, then run one of the printed commands.

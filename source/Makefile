@@ -1,13 +1,14 @@
 # SPDX-FileCopyrightText: Copyright (c) 2023-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: BSD-3-Clause
 #
-# FRAMOS: NVIDIA's L4T 39.2.1 top-level OOT Makefile (kernel_oot_modules_src.tbz2),
-# for building on stock Jetpack 7.2.1. This repo carries hwpm and nvidia-oot only,
+# FRAMOS: NVIDIA's L4T 39.2.x top-level OOT Makefile (kernel_oot_modules_src.tbz2;
+# the parts kept here are the same in 39.2.1 and 39.2.2), for building on stock
+# Jetpack 7.2.2. This repo carries hwpm and nvidia-oot only,
 # so the nvgpu, display and devicetree targets are removed; overlays are built and
 # modules installed by build/target_build.sh. Changes are marked "FRAMOS:".
 
 KERNEL_HEADERS ?= /lib/modules/$(shell uname -r)/build
-# FRAMOS: kernel flavour of stock Jetpack 7.2.1 (Ubuntu noble)
+# FRAMOS: kernel flavour of stock Jetpack 7.2.x (Ubuntu noble)
 kernel_name ?= noble
 KERNEL_OUTPUT ?= $(KERNEL_HEADERS)
 

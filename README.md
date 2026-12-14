@@ -1,15 +1,25 @@
 &nbsp;
 [Release Notes l4t‐r36.4.4](https://github.com/framosimaging/framos-jetson-drivers/wiki/Release-Notes-l4t%E2%80%90r36.4.4)
 
-# Jetpack 7.2.1 / L4T 39.2.1 (branch l4t-r39.2.1)
+# Jetpack 7.2.2 / L4T 39.2.2 (branch l4t-r39.2.2)
 
-This branch is a community port of the FRAMOS drivers to **Jetpack 7.2.1 /
-L4T 39.2.1 (Nvidia tag `jetson_39.2.1`, kernel 6.8) for Jetson Orin**. It is
+This branch is a community port of the FRAMOS drivers to **Jetpack 7.2.2 /
+L4T 39.2.2 (Nvidia tag `jetson_39.2.2`, kernel 6.8) for Jetson Orin**. It is
 not an official FRAMOS release; FRAMOS' own Jetpack 7 branch (l4t-r38.4)
 supports AGX Thor only.
 
-- `source/` holds the clean L4T 39.2.1 kernel OOT sources (first commit),
-  followed by the FRAMOS changes:
+It is the l4t-r39.2.1 port (the history below) moved to 39.2.2. 39.2.2
+replaced the legacy GPIO numbers in `camera_common.h` with gpiod descriptors
+and dropped `camera_gpio.c`; this branch keeps the legacy fields next to the
+descriptors and restores `camera_gpio.c/.h`, which the FRAMOS drivers use.
+The drivers themselves are unchanged.
+
+- **39.2.2 status:** build-tested on 2026-12-08 with OE4T meta-tegra (L4T
+  39.2.2, kernel 6.8.12): the 24 driver modules and the FRAMOS overlays
+  build. Not yet tested on hardware, and the on-target build below not yet on
+  stock Jetpack 7.2.2. The test results further down are from 39.2.1.
+- `source/` holds the clean L4T 39.2.2 kernel OOT sources, followed by the
+  FRAMOS changes (first made on 39.2.1):
   - the camera-core changes (camera_common, sensor_common, tegracam_ctrls/v4l2,
     regmap_util, vi/channel.c, vi/vi5_fops.c and headers), taken from the
     l4t-r38.4 versions and fitted to 39.2.1;
@@ -35,9 +45,9 @@ supports AGX Thor only.
   [tests/hw/README.md](tests/hw/README.md).
 - `isp/` and `firmware/` are carried unchanged from l4t-r36.4.4. The ISP
   override files are the Jetpack 6 ones (Jetpack 7.2 needs .nito files), and
-  `build/cross-compile_build.sh` has not been adapted to 39.2.1.
+  `build/cross-compile_build.sh` has not been adapted to 39.2.x.
 
-## Build and install on stock Jetpack 7.2.1
+## Build and install on stock Jetpack 7.2.2
 
 On the Jetson, with this branch checked out:
 
@@ -51,7 +61,7 @@ install_all                       # install overlays and camera stack (sudo)
 
 | Command | Does |
 |---|---|
-| `build_oot_modules`, `build_dtree`, `build_all` | build the OOT modules (NVIDIA's 39.2.1 top-level `source/Makefile`), the FRAMOS overlays, or both |
+| `build_oot_modules`, `build_dtree`, `build_all` | build the OOT modules (NVIDIA's 39.2.x top-level `source/Makefile`), the FRAMOS overlays, or both |
 | `check` | refuses to build for a kernel other than the running one, then `build_all` |
 | `install_dtree` | overlays to `/boot/framos/dtbo/` |
 | `install_oot_modules` | the `fr_*` modules, `tegra-camera` and every stock module that depends on them (42 modules) to `/lib/modules/<kernel>/updates/framos/`, with `/etc/depmod.d/framos.conf` overriding the stock ones; first checks the symbol CRCs against the stock modules |
@@ -136,6 +146,7 @@ If using cross-compilation, the "Nvidia tag" is used to checkout to correct tag 
 
 | Jetpack / L4T version |    Nvidia tag   |         Framos branch        |
 |-----------------------|-----------------|------------------------------|
+| ** 7.2.2 / 39.2.2     | jetson_39.2.2   | l4t-r39.2.2                  |
 | ** 7.2.1 / 39.2.1     | jetson_39.2.1   | l4t-r39.2.1                  |
 | 6.2.1 / 36.4.4        | jetson_36.4.4   | l4t-r36.4.4                  |
 | * 6.2 / 36.4.3        | jetson_36.4.3   | l4t-r36.4.3                  |
