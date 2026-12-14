@@ -633,7 +633,7 @@ static void select_mode(struct camera_common_data *s_data,
 int camera_common_try_fmt(struct v4l2_subdev *sd, struct v4l2_mbus_framefmt *mf)
 {
 	struct camera_common_data *s_data = to_camera_common_data(sd->dev);
-	struct camera_common_sensor_ops *sensor_ops = s_data->ops;
+	struct camera_common_sensor_ops *sensor_ops;
 	struct tegra_channel *chan = v4l2_get_subdev_hostdata(sd);
 	struct v4l2_control hdr_control;
 	const struct camera_common_frmfmt *frmfmt;
@@ -647,6 +647,8 @@ int camera_common_try_fmt(struct v4l2_subdev *sd, struct v4l2_mbus_framefmt *mf)
 	if (!s_data)
 		return -EINVAL;
 
+	/* Not every sensor driver sets ops (AR1335 leaves it NULL) */
+	sensor_ops = s_data->ops;
 	frmfmt = s_data->frmfmt;
 
 	/* check hdr enable ctrl */
@@ -716,16 +718,21 @@ int camera_common_try_fmt(struct v4l2_subdev *sd, struct v4l2_mbus_framefmt *mf)
 			select_mode(s_data, mf, mode_type);
 	}
 
-	if (!camera_common_verify_code(chan, mf->code))
-		err = -EINVAL;
-
-	if (sensor_ops->check_unsupported_mode) {
+	/*
+	 * The sensor may adjust the format first (the FRAMOS drivers fall back
+	 * to the default size or swap the Bayer order for modes that do not
+	 * support it), then the channel must support the resulting code.
+	 */
+	if (sensor_ops && sensor_ops->check_unsupported_mode) {
 		err = sensor_ops->check_unsupported_mode(s_data, mf);
 		if (err) {
 			dev_err(sd->dev, "Error checking unsupported mode\n");
 			return err;
 		}
 	}
+
+	if (!camera_common_verify_code(chan, mf->code))
+		err = -EINVAL;
 
 verify_code:
 	mf->field = V4L2_FIELD_NONE;
@@ -741,7 +748,7 @@ EXPORT_SYMBOL_GPL(camera_common_try_fmt);
 int camera_common_s_fmt(struct v4l2_subdev *sd, struct v4l2_mbus_framefmt *mf)
 {
 	struct camera_common_data *s_data = to_camera_common_data(sd->dev);
-	struct camera_common_sensor_ops *sensor_ops = s_data->ops;
+	struct camera_common_sensor_ops *sensor_ops;
 	int ret;
 
 	dev_dbg(sd->dev, "%s(%u) size %i x %i\n", __func__,
@@ -749,6 +756,8 @@ int camera_common_s_fmt(struct v4l2_subdev *sd, struct v4l2_mbus_framefmt *mf)
 
 	if (!s_data)
 		return -EINVAL;
+
+	sensor_ops = s_data->ops;
 
 	/* MIPI CSI could have changed the format, double-check */
 	if (!camera_common_find_datafmt(mf->code))
@@ -758,7 +767,7 @@ int camera_common_s_fmt(struct v4l2_subdev *sd, struct v4l2_mbus_framefmt *mf)
 
 	s_data->colorfmt = camera_common_find_datafmt(mf->code);
 
-	if (sensor_ops->after_set_pixel_format && ret == 0) {
+	if (ret == 0 && sensor_ops && sensor_ops->after_set_pixel_format) {
 		ret = sensor_ops->after_set_pixel_format(s_data);
 		if (ret) {
 			dev_err(sd->dev, "Error getting current pixel format\n");
