@@ -52,8 +52,8 @@ static int sensor_common_parse_signal_props(
 	u64 lane_rate;
 	u64 symbol_rate;
 	int len = 0;
-	struct device_node *sensor_node;
-
+	struct device_node *sensor_node, *gmsl_node;
+	bool framos = false, framos_gmsl = false;
 
 	err = of_property_read_string(node, "phy_mode", &temp_str);
 	if (err) {
@@ -95,14 +95,25 @@ static int sensor_common_parse_signal_props(
 	}
 	signal->num_lanes = value;
 
-	/* Check if Framos */
+	/*
+	 * FRAMOS sensors (compatible "framos,...") take pix_clk_hz without GMSL
+	 * and serdes_pix_clk_hz with it; everything else, including a sensor
+	 * node without compatible, is parsed as in stock L4T.
+	 */
 	sensor_node = of_get_parent(node);
-	err = of_property_read_string(sensor_node, "compatible", &temp_str);
-	if (err)
-		return -ENODATA;
-	if (!strncmp(temp_str, "framos", sizeof("framos")-1)) {
+	if (sensor_node &&
+	    !of_property_read_string(sensor_node, "compatible", &temp_str) &&
+	    !strncmp(temp_str, "framos", sizeof("framos")-1)) {
+		framos = true;
+		gmsl_node = of_get_child_by_name(sensor_node, "gmsl-link");
+		framos_gmsl = gmsl_node != NULL;
+		of_node_put(gmsl_node);
+	}
+	of_node_put(sensor_node);
+
+	if (framos) {
 		/* Framos */
-		if (of_get_child_by_name(sensor_node, "gmsl-link") == NULL) {
+		if (!framos_gmsl) {
 			/* Framos without GMSL*/
 			if (of_property_read_bool(node, "serdes_pix_clk_hz")) {
 				err = of_remove_property(node, of_find_property(node, "serdes_pix_clk_hz", NULL));
