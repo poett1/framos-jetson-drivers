@@ -457,7 +457,6 @@ static int tegracam_set_ctrls(struct tegracam_ctrl_handler *handler,
 	struct sensor_control_properties *ctrlprops = NULL;
 	int err = 0;
 	u32 status = 0;
-	u64 max_exp_time = 0;
 
 	/* For controls that are independent of power state */
 	switch (ctrl->id) {
@@ -467,17 +466,13 @@ static int tegracam_set_ctrls(struct tegracam_ctrl_handler *handler,
 	case TEGRA_CAMERA_CID_HDR_EN:
 		return 0;
 	case TEGRA_CAMERA_CID_DATA_RATE:
-		err = ops->set_data_rate(tc_dev, *ctrl->p_new.p_u32);
-		break;
+		return ops->set_data_rate(tc_dev, *ctrl->p_new.p_u32);
 	case TEGRA_CAMERA_CID_OPERATION_MODE:
-		err = ops->set_operation_mode(tc_dev, *ctrl->p_new.p_u32);
-		break;
+		return ops->set_operation_mode(tc_dev, *ctrl->p_new.p_u32);
 	case TEGRA_CAMERA_CID_SYNC_MODE:
-		err = ops->set_sync_mode(tc_dev, *ctrl->p_new.p_u32);
-		break;
+		return ops->set_sync_mode(tc_dev, *ctrl->p_new.p_u32);
 	case TEGRA_CAMERA_CID_SHUTTER_MODE:
-		err = ops->set_shutter_mode(tc_dev, *ctrl->p_new.p_u32);
-		break;
+		return ops->set_shutter_mode(tc_dev, *ctrl->p_new.p_u32);
 	}
 
 	if (v4l2_subdev_call(&s_data->subdev, video,
@@ -507,11 +502,10 @@ static int tegracam_set_ctrls(struct tegracam_ctrl_handler *handler,
 		err = ops->set_conversion_gain(tc_dev, ctrl->val);
 		break;
 	case TEGRA_CAMERA_CID_EXPOSURE:
-		//if (check_add_overflow(ctrlprops->max_exp_time.val, 1ULL, &max_exp_time))
-		//	return -EOVERFLOW;
-
-		if (*ctrl->p_new.p_s64 == max_exp_time)
-			return 0;
+		/*
+		 * FRAMOS: the control's range ends at max_exp_time (not max + 1,
+		 * NVIDIA's "not set" sentinel), so every value is a real exposure.
+		 */
 		err = ops->set_exposure(tc_dev, *ctrl->p_new.p_s64);
 		break;
 	case TEGRA_CAMERA_CID_EXPOSURE_SHORT:
