@@ -18,6 +18,7 @@
 #include <media/tegra-v4l2-camera.h>
 #include <media/tegra_camera_platform.h>
 #include <soc/tegra/camrtc-capture.h>
+#include <media/vi.h>
 #include <trace/events/camera_common.h>
 
 #include "vi5_fops.h"
@@ -384,6 +385,50 @@ static int tegra_channel_capture_setup(struct tegra_channel *chan, unsigned int 
 	return 0;
 }
 
+/*
+ * FRAMOS: the embedded data lines go into the frame buffer, behind the image
+ * and an EMBEDDED_DATA_BUFFER_ZONE_SIZE gap, when the buffer has room for
+ * them (tegra_channel_queue_setup() adds it to the buffers the driver
+ * allocates). Buffers user space brings are sized from G_FMT's sizeimage;
+ * capturing into those would overrun them, so their embedded data goes to
+ * the channel's own buffer (chan->emb_buf), as in stock L4T.
+ */
+static bool vi5_embedded_data_fits(struct tegra_channel *chan,
+	struct tegra_channel_buffer *buf, unsigned int vi_port)
+{
+	size_t end = (size_t)chan->buffer_offset[vi_port] + chan->format.sizeimage +
+		EMBEDDED_DATA_BUFFER_ZONE_SIZE +
+		(size_t)chan->embedded_data_width * BPP_MEM * chan->embedded_data_height;
+
+	return vb2_plane_size(&buf->buf.vb2_buf, 0) >= end;
+}
+
+/*
+ * Store the embedded data width and height (u16 each) right after the image,
+ * in the EMBEDDED_DATA_BUFFER_ZONE_SIZE gap before the embedded data, for user
+ * space to find the embedded lines. Only when the embedded data is in this
+ * buffer, and only possible when the buffer has a kernel mapping: buffers user
+ * space brings (DMABUF, USERPTR) may have none, and writing through the
+ * missing mapping oopsed in the capture thread.
+ */
+static void vi5_store_embedded_data_info(struct tegra_channel *chan,
+	struct tegra_channel_buffer *buf, unsigned int vi_port)
+{
+	struct vb2_buffer *vb = &buf->buf.vb2_buf;
+	size_t end = (size_t)chan->buffer_offset[vi_port] + chan->format.sizeimage;
+	u16 *info;
+	void *vaddr;
+
+	if (!chan->embedded_data_height || !vi5_embedded_data_fits(chan, buf, vi_port))
+		return;
+	vaddr = vb2_plane_vaddr(vb, 0);
+	if (!vaddr)
+		return;
+	info = vaddr + end;
+	info[0] = chan->embedded_data_width;
+	info[1] = chan->embedded_data_height;
+}
+
 static void vi5_setup_surface(struct tegra_channel *chan,
 	struct tegra_channel_buffer *buf, unsigned int descr_index, unsigned int vi_port)
 {
@@ -399,6 +444,8 @@ static void vi5_setup_surface(struct tegra_channel *chan,
 		&chan->tegra_vi_channel[vi_port]->
 		capture_data->requests_memoryinfo[descr_index];
 	struct capture_descriptor *desc = &chan->request[vi_port][descr_index];
+
+	dma_addr_t embedded_data_buf = buf->addr + chan->buffer_offset[vi_port] + chan->format.sizeimage + EMBEDDED_DATA_BUFFER_ZONE_SIZE; // add 8 bytes of space for storing info about embedded data
 
 	if (check_add_overflow(buf->addr, (dma_addr_t)chan->buffer_offset[vi_port], &offset)) {
 		dev_err(chan->vi->dev, "%s:Buf addr overflow\n", __func__);
@@ -449,13 +496,17 @@ static void vi5_setup_surface(struct tegra_channel *chan,
 		desc->ch_cfg.frame.embed_y = chan->embedded_data_height;
 
 		desc_memoryinfo->surface[VI_ATOMP_SURFACE_EMBEDDED].base_address
-			= chan->emb_buf;
+			= vi5_embedded_data_fits(chan, buf, vi_port) ?
+				embedded_data_buf : chan->emb_buf;
 		desc_memoryinfo->surface[VI_ATOMP_SURFACE_EMBEDDED].size
 			= desc->ch_cfg.frame.embed_x * desc->ch_cfg.frame.embed_y;
 
 		desc->ch_cfg.atomp.surface_stride[VI_ATOMP_SURFACE_EMBEDDED]
 			= chan->embedded_data_width * BPP_MEM;
 	}
+
+	vi5_store_embedded_data_info(chan, buf, vi_port);
+
 	//capture sequence should increment for each vi channel
 	if (check_sub_overflow(chan->valid_ports, vi_port, &range)) {
 		dev_err(chan->vi->dev, "%s:Chan valid ports overflow\n", __func__);

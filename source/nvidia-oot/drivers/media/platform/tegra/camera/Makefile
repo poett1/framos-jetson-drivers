@@ -12,6 +12,7 @@ ifneq ($(NV_BUILD_SYSTEM_TYPE),embedded-linux)
 LINUXINCLUDE += -DNV_IS_L4T
 tegra-camera-objs := regmap_util.o
 tegra-camera-objs += camera_common.o
+tegra-camera-objs += camera_gpio.o
 tegra-camera-objs += sensor_common.o
 tegra-camera-objs += camera_version_utils.o
 tegra-camera-objs += tegracam_v4l2.o
